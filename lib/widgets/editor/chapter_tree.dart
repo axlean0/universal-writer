@@ -12,6 +12,37 @@ String _toCn(int n) {
   return '$n';
 }
 
+/// 新建章应该进哪一卷。
+///
+/// 优先级：当前选中章所在的卷 → 剧作模式选中的卷 → 第一个展开的卷 → 第一卷。
+/// 原来按「第一个展开的卷」算编号、却把章插到 `volumes.last`，
+/// 于是在第一卷下新建会跑到最后一卷去（缺陷 6.2）。
+Volume? pickChapterTargetVolume(
+  EditorBook book, {
+  String? activeChapterId,
+  String? activeVolumeId,
+  Set<String> expandedVolumeIds = const {},
+}) {
+  if (book.volumes.isEmpty) return null;
+
+  if (activeChapterId != null) {
+    for (final v in book.volumes) {
+      if (v.chapters.any((c) => c.id == activeChapterId)) return v;
+    }
+  }
+
+  if (activeVolumeId != null) {
+    for (final v in book.volumes) {
+      if (v.id == activeVolumeId) return v;
+    }
+  }
+
+  for (final v in book.volumes) {
+    if (expandedVolumeIds.contains(v.id)) return v;
+  }
+  return book.volumes.first;
+}
+
 class ChapterTree extends StatefulWidget {
   final String? activeChapterId;
   final String? activeVolumeId;
@@ -49,6 +80,16 @@ class _ChapterTreeState extends State<ChapterTree> {
     _mode = widget.initialMode;
   }
 
+  /// 新建章的目标卷。
+  ///
+  /// 判定规则见 [pickChapterTargetVolume]（抽成纯函数方便单测）。
+  Volume? _targetVolume(EditorBook book) => pickChapterTargetVolume(
+        book,
+        activeChapterId: widget.activeChapterId,
+        activeVolumeId: widget.activeVolumeId,
+        expandedVolumeIds: _expandedVolumeIds,
+      );
+
   void _showNewMenu() {
     final RenderBox box = _newBtnKey.currentContext!.findRenderObject() as RenderBox;
     final Offset offset = box.localToGlobal(Offset.zero);
@@ -74,18 +115,16 @@ class _ChapterTreeState extends State<ChapterTree> {
       final book = EditorRepository.i.current;
       final isVol = v == 'volume';
 
-      // 一个卷都没有时先建默认卷，否则下面取不到目标卷会抛异常。
-      // （「新建章要进当前展开的卷」这个归属问题属于 P1，这里只堵崩溃。）
+      // 一个卷都没有时先建默认卷，否则取不到目标卷会抛异常。
       if (!isVol && book.volumes.isEmpty) {
         EditorRepository.i.addVolume('第一卷');
         _expandedVolumeIds.add(book.volumes.first.id);
+        setState(() {});
+        widget.onChanged?.call();
       }
 
-      final nextNum = isVol
-          ? book.volumes.length + 1
-          : book.volumes.firstWhere((x) => _expandedVolumeIds.contains(x.id),
-              orElse: () => book.volumes.first)
-              .chapters.length + 1;
+      final target = isVol ? null : _targetVolume(book);
+      final nextNum = isVol ? book.volumes.length + 1 : target!.chapters.length + 1;
       final numStr = '第${_toCn(nextNum)}${isVol ? '卷' : '章'}';
 
       _showCreateDialog(isVol ? '新建卷' : '新建章', numStr, (name) {
@@ -94,10 +133,13 @@ class _ChapterTreeState extends State<ChapterTree> {
           EditorRepository.i.addVolume(full);
           _expandedVolumeIds.add(book.volumes.last.id);
         } else {
-          final vid = book.volumes.last.id;
-          EditorRepository.i.addChapter(vid, full);
-          _expandedVolumeIds.add(vid);
-          widget.onSelectChapter(book.volumes.firstWhere((x) => x.id == vid).chapters.last);
+          final volume = target!;
+          final before = volume.chapters.length;
+          EditorRepository.i.addChapter(volume.id, full);
+          _expandedVolumeIds.add(volume.id);
+          if (volume.chapters.length > before) {
+            widget.onSelectChapter(volume.chapters.last);
+          }
         }
         setState(() {});
         widget.onChanged?.call();
