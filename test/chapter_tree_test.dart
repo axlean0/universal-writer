@@ -58,4 +58,29 @@ void main() {
     final empty = EditorBook(id: 'book_002', title: '空', volumes: []);
     expect(pickChapterTargetVolume(empty), isNull);
   });
+
+  test('回归：还没有章节的空卷也能被选为新建章的目标', () {
+    // 场景：建了第一卷并写了 1、2 章，再建第二卷；此时选中第二卷（它没有章节），
+    // 新建章必须进第二卷，不能因为「没有选中章」就退回第一卷。
+    final book = _book();
+    book.volumes.add(Volume(id: 'v3', title: '第三卷', order: 2, chapters: []));
+
+    final target = pickChapterTargetVolume(
+      book,
+      currentVolumeId: 'v3',
+      activeChapterId: 'c2', // 还停在第一卷第 2 章
+      expandedVolumeIds: {'v1', 'v3'},
+    );
+    expect(target?.id, 'v3');
+    expect(target!.chapters.length + 1, 1); // 编号从「第一章」开始
+  });
+
+  test('当前卷优先于选中章所在的卷', () {
+    final target = pickChapterTargetVolume(
+      _book(),
+      currentVolumeId: 'v2',
+      activeChapterId: 'c1', // 在 v1
+    );
+    expect(target?.id, 'v2');
+  });
 }

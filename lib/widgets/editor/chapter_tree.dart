@@ -14,16 +14,31 @@ String _toCn(int n) {
 
 /// 新建章应该进哪一卷。
 ///
-/// 优先级：当前选中章所在的卷 → 剧作模式选中的卷 → 第一个展开的卷 → 第一卷。
-/// 原来按「第一个展开的卷」算编号、却把章插到 `volumes.last`，
-/// 于是在第一卷下新建会跑到最后一卷去（缺陷 6.2）。
+/// 优先级：左侧树里当前所在的卷 → 选中章所在的卷 → 剧作模式选中的卷 →
+/// 第一个展开的卷 → 第一卷。
+///
+/// 「当前所在的卷」是树自己的状态（展开/点击/刚建过卷章都会更新），
+/// 这样即使一个卷里**还没有章节**，只要用户点过它，新建章就能进这一卷。
+/// 原来的实现只认「选中章所在的卷」，空卷永远选不中，于是新卷永远建不了章。
 Volume? pickChapterTargetVolume(
   EditorBook book, {
+  String? currentVolumeId,
   String? activeChapterId,
   String? activeVolumeId,
   Set<String> expandedVolumeIds = const {},
 }) {
   if (book.volumes.isEmpty) return null;
+
+  Volume? byId(String? id) {
+    if (id == null) return null;
+    for (final v in book.volumes) {
+      if (v.id == id) return v;
+    }
+    return null;
+  }
+
+  final current = byId(currentVolumeId);
+  if (current != null) return current;
 
   if (activeChapterId != null) {
     for (final v in book.volumes) {
@@ -31,11 +46,8 @@ Volume? pickChapterTargetVolume(
     }
   }
 
-  if (activeVolumeId != null) {
-    for (final v in book.volumes) {
-      if (v.id == activeVolumeId) return v;
-    }
-  }
+  final activeVolume = byId(activeVolumeId);
+  if (activeVolume != null) return activeVolume;
 
   for (final v in book.volumes) {
     if (expandedVolumeIds.contains(v.id)) return v;
@@ -74,10 +86,38 @@ class _ChapterTreeState extends State<ChapterTree> {
   final Set<String> _expandedVolumeIds = {};
   final GlobalKey _newBtnKey = GlobalKey();
 
+  /// 左侧树里「当前所在的卷」：展开、点击卷名、刚建过卷/章、选中章都会更新。
+  /// 新建章的目标卷优先看它，这样空的卷也能被选中。
+  String? _currentVolumeId;
+
   @override
   void initState() {
     super.initState();
     _mode = widget.initialMode;
+  }
+
+  @override
+  void didUpdateWidget(ChapterTree old) {
+    super.didUpdateWidget(old);
+    // 外部换了选中章（例如顶部搜索跳转），当前卷跟着走
+    if (old.activeChapterId != widget.activeChapterId &&
+        widget.activeChapterId != null) {
+      final volume = _volumeOfChapter(widget.activeChapterId!);
+      if (volume != null) _currentVolumeId = volume.id;
+    }
+  }
+
+  Volume? _volumeOfChapter(String chapterId) {
+    if (EditorRepository.i.chapterById(chapterId) == null) return null;
+    for (final v in EditorRepository.i.current.volumes) {
+      if (v.chapters.any((c) => c.id == chapterId)) return v;
+    }
+    return null;
+  }
+
+  void _markCurrentVolume(String volumeId, {bool expand = true}) {
+    _currentVolumeId = volumeId;
+    if (expand) _expandedVolumeIds.add(volumeId);
   }
 
   /// 新建章的目标卷。
@@ -85,6 +125,7 @@ class _ChapterTreeState extends State<ChapterTree> {
   /// 判定规则见 [pickChapterTargetVolume]（抽成纯函数方便单测）。
   Volume? _targetVolume(EditorBook book) => pickChapterTargetVolume(
         book,
+        currentVolumeId: _currentVolumeId,
         activeChapterId: widget.activeChapterId,
         activeVolumeId: widget.activeVolumeId,
         expandedVolumeIds: _expandedVolumeIds,
@@ -118,7 +159,7 @@ class _ChapterTreeState extends State<ChapterTree> {
       // 一个卷都没有时先建默认卷，否则取不到目标卷会抛异常。
       if (!isVol && book.volumes.isEmpty) {
         EditorRepository.i.addVolume('第一卷');
-        _expandedVolumeIds.add(book.volumes.first.id);
+        _markCurrentVolume(book.volumes.first.id);
         setState(() {});
         widget.onChanged?.call();
       }
@@ -131,12 +172,13 @@ class _ChapterTreeState extends State<ChapterTree> {
         final full = '$numStr $name';
         if (isVol) {
           EditorRepository.i.addVolume(full);
-          _expandedVolumeIds.add(book.volumes.last.id);
+          // 新建的卷成为「当前卷」：即使它还没有章节，下一次新建章也会进这里
+          _markCurrentVolume(book.volumes.last.id);
         } else {
           final volume = target!;
           final before = volume.chapters.length;
           EditorRepository.i.addChapter(volume.id, full);
-          _expandedVolumeIds.add(volume.id);
+          _markCurrentVolume(volume.id);
           if (volume.chapters.length > before) {
             widget.onSelectChapter(volume.chapters.last);
           }
@@ -391,7 +433,11 @@ class _ChapterTreeState extends State<ChapterTree> {
               InkWell(
                 borderRadius: BorderRadius.circular(4),
                 onTap: () => setState(() {
-                  if (expanded) { _expandedVolumeIds.remove(v.id); } else { _expandedVolumeIds.add(v.id); }
+                  if (expanded) {
+                    _expandedVolumeIds.remove(v.id);
+                  } else {
+                    _markCurrentVolume(v.id);
+                  }
                 }),
                 child: Padding(padding: const EdgeInsets.all(2),
                   child: Icon(expanded ? Icons.expand_more : Icons.chevron_right, size: 20, color: AppColors.outline)),
@@ -405,10 +451,17 @@ class _ChapterTreeState extends State<ChapterTree> {
                       // Select volume for drama mode editing
                       widget.onSelectVolume!(v);
                       // Also expand to show chapters
-                      setState(() => _expandedVolumeIds.add(v.id));
+                      setState(() => _markCurrentVolume(v.id));
                     } else {
                       setState(() {
-                        if (expanded) { _expandedVolumeIds.remove(v.id); } else { _expandedVolumeIds.add(v.id); }
+                        if (expanded) {
+                          _expandedVolumeIds.remove(v.id);
+                        } else {
+                          _markCurrentVolume(v.id);
+                        }
+                        // 正文模式下点卷名也让这一卷成为「当前卷」：
+                        // 空卷没有章节可选，只能靠这个指定新建章的目标
+                        _currentVolumeId = v.id;
                       });
                     }
                   },
@@ -436,7 +489,11 @@ class _ChapterTreeState extends State<ChapterTree> {
               borderRadius: BorderRadius.circular(AppRadius.lg),
               child: InkWell(
                 borderRadius: BorderRadius.circular(AppRadius.lg),
-                onTap: () => widget.onSelectChapter(c),
+                onTap: () {
+                  // 选中章也就选中了它所在的卷
+                  _currentVolumeId = v.id;
+                  widget.onSelectChapter(c);
+                },
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                   decoration: BoxDecoration(
