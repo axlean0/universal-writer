@@ -5,10 +5,12 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:universal_writer/data/book_index.dart';
 import 'package:universal_writer/data/demo_seed.dart';
 import 'package:universal_writer/data/id_gen.dart';
 import 'package:universal_writer/data/io_platform.dart' as io;
 import 'package:universal_writer/data/project_storage.dart';
+import 'package:universal_writer/models/book.dart';
 import 'package:universal_writer/models/card_model.dart';
 import 'package:universal_writer/models/editor_models.dart';
 
@@ -117,7 +119,6 @@ void main() {
   });
 
   test('中文按 UTF-8 原样写入，不出现乱码或 BOM', () async {
-    // 独立一部作品，避免受前面用例改动的影响
     final storage = await ProjectStorage.forBook('book_utf8');
     final book = EditorBook(
       id: 'book_utf8',
@@ -137,5 +138,70 @@ void main() {
     expect(bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF, isFalse);
     // 合法 UTF-8，且中文内容原样保留
     expect(utf8.decode(bytes), contains('北境的寒风与霜语城'));
+  });
+
+  // ── 书架：扫描 / 新建 / 回收站 ──
+
+  test('书架扫描：读出磁盘上的作品摘要，字数由正文汇总', () async {
+    final books = await BookIndex.scan();
+    final demo = books.firstWhere((b) => b.id == 'book_001');
+    expect(demo.title, '创作一号');
+    expect(demo.wordCount, greaterThan(0));
+    expect(demo.group, '未分类');
+    expect(demo.type, BookType.book);
+  });
+
+  test('新建作品：磁盘上真出现目录，扫描能读回来', () async {
+    final created = await BookIndex.create(
+      title: '测试新书',
+      description: '一句简介',
+      group: '长篇小说',
+      type: BookType.article,
+    );
+    expect(created.id, startsWith('book_'));
+    expect(Directory(io.joinPath(await ProjectStorage.booksRoot(), created.id)).existsSync(), isTrue);
+
+    final books = await BookIndex.scan();
+    final found = books.firstWhere((b) => b.id == created.id);
+    expect(found.title, '测试新书');
+    expect(found.description, '一句简介');
+    expect(found.group, '长篇小说');
+    expect(found.type, BookType.article);
+    expect(found.wordCount, 0);
+  });
+
+  test('删除进回收站 → 恢复 → 彻底删除', () async {
+    final created = await BookIndex.create(title: '待删除的书');
+
+    // 删除：从书架消失，进回收站
+    final trashDir = await BookIndex.moveToTrash(created.id);
+    expect(trashDir, isNotNull);
+    var books = await BookIndex.scan();
+    expect(books.any((b) => b.id == created.id), isFalse);
+
+    var trash = await BookIndex.scanTrash();
+    final entry = trash.firstWhere((e) => e.book.id == created.id);
+    expect(entry.book.deletedAt, isNotNull);
+
+    // 恢复：回到书架
+    expect(await BookIndex.restore(entry.dir, created.id), isTrue);
+    books = await BookIndex.scan();
+    expect(books.any((b) => b.id == created.id), isTrue);
+    trash = await BookIndex.scanTrash();
+    expect(trash.any((e) => e.book.id == created.id), isFalse);
+
+    // 再删一次，然后彻底删除
+    final again = await BookIndex.moveToTrash(created.id);
+    expect(again, isNotNull);
+    expect(await BookIndex.deleteForever(again!), isTrue);
+    trash = await BookIndex.scanTrash();
+    expect(trash.any((e) => e.book.id == created.id), isFalse);
+    expect(Directory(again).existsSync(), isFalse);
+  });
+
+  test('回收站目录不会被当成作品上架', () async {
+    final books = await BookIndex.scan();
+    expect(books.any((b) => b.id == ProjectStorage.trashDirName), isFalse);
+    expect(books.any((b) => b.title == ProjectStorage.trashDirName), isFalse);
   });
 }
