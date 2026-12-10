@@ -1,6 +1,7 @@
-import 'package:flutter/material.dart';
+// 自研的 Card 模型与 Flutter 的 Card 组件同名，这里隐掉组件那个（本文件不用它）
+import 'package:flutter/material.dart' hide Card;
 import '../../models/card_filter.dart';
-import '../../models/drama_card_model.dart';
+import '../../models/card_model.dart';
 import '../../data/card_repository.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/editor/card_create_dialog.dart';
@@ -42,13 +43,19 @@ class _DramaCardPageState extends State<DramaCardPage> {
   void _toggleSelect(String id) => setState(() {
     if (_selectedIds.contains(id)) { _selectedIds.remove(id); } else { _selectedIds.add(id); }
   });
-  void _toggleStar(DramaCard card) => setState(() {
-    card.isStarred = !card.isStarred;
+  void _toggleStar(Card card) => setState(() {
+    card.starred = !card.starred;
     _repo.markDirty(); // 收藏状态要落盘
   });
 
-  List<DramaCard> get _filteredCards =>
+  List<Card> get _filteredCards =>
       _repo.all.where(widget.filter.matches).toList();
+
+  /// 关联章节：存的是 ID，显示时反查标题，章节改名不会断链。
+  List<String> _refTitles(Card card) {
+    final titles = _repo.chapterTitles;
+    return card.chapterRefs.map((id) => titles[id] ?? id).toList();
+  }
 
   String get _filterLabel => widget.filter.label;
 
@@ -172,7 +179,7 @@ class _DramaCardPageState extends State<DramaCardPage> {
     );
   }
 
-  Widget _cardRow(DramaCard card) {
+  Widget _cardRow(Card card) {
     final sel = _selectedIds.contains(card.id);
     return InkWell(
       onTap: widget.manageMode ? () => _toggleSelect(card.id) : null,
@@ -186,12 +193,12 @@ class _DramaCardPageState extends State<DramaCardPage> {
           ],
           Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
             decoration: BoxDecoration(color: AppColors.primary.withAlpha(20), borderRadius: BorderRadius.circular(4)),
-            child: Text(card.type.label, style: const TextStyle(fontSize: 11, color: AppColors.primary))),
+            child: Text(card.kind.label, style: const TextStyle(fontSize: 11, color: AppColors.primary))),
           const SizedBox(width: 12),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(card.title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.onSurface)),
-            if (card.description.isNotEmpty)
-              Text(card.description, maxLines: 1, overflow: TextOverflow.ellipsis,
+            if (card.currentDescription.isNotEmpty)
+              Text(card.currentDescription, maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontSize: 13, color: AppColors.onSurfaceVariant)),
           ])),
           if (card.tags.isNotEmpty)
@@ -204,8 +211,8 @@ class _DramaCardPageState extends State<DramaCardPage> {
           const SizedBox(width: 8),
           GestureDetector(
             onTap: () => _toggleStar(card),
-            child: Icon(card.isStarred ? Icons.star : Icons.star_border, size: 18,
-                color: card.isStarred ? AppColors.secondary : AppColors.outline),
+            child: Icon(card.starred ? Icons.star : Icons.star_border, size: 18,
+                color: card.starred ? AppColors.secondary : AppColors.outline),
           ),
         ]),
       ),
@@ -222,7 +229,7 @@ class _DramaCardPageState extends State<DramaCardPage> {
     );
   }
 
-  Widget _cardTile(DramaCard card) {
+  Widget _cardTile(Card card) {
     final sel = _selectedIds.contains(card.id);
     return Material(
       color: Colors.white,
@@ -243,19 +250,19 @@ class _DramaCardPageState extends State<DramaCardPage> {
               ),
               const SizedBox(width: 8),
             ],
-            _typeBadge(card.type),
+            _typeBadge(card.kind),
             const Spacer(),
             GestureDetector(
               onTap: () => _toggleStar(card),
-              child: Icon(card.isStarred ? Icons.star : Icons.star_border, size: 18,
-                  color: card.isStarred ? AppColors.secondary : AppColors.outline),
+              child: Icon(card.starred ? Icons.star : Icons.star_border, size: 18,
+                  color: card.starred ? AppColors.secondary : AppColors.outline),
             ),
           ]),
           const SizedBox(height: 12),
           Text(card.title, style: const TextStyle(fontFamily: 'Manrope', fontSize: 20, fontWeight: FontWeight.w700, color: AppColors.onSurface)),
           const SizedBox(height: 8),
           Expanded(
-            child: Text(card.description, maxLines: 3, overflow: TextOverflow.ellipsis,
+            child: Text(card.currentDescription, maxLines: 3, overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontFamily: 'Manrope', fontSize: 15, height: 1.5, color: AppColors.onSurfaceVariant)),
           ),
           if (card.tags.isNotEmpty) ...[
@@ -267,7 +274,7 @@ class _DramaCardPageState extends State<DramaCardPage> {
                 child: Text(t, style: const TextStyle(fontSize: 11, color: AppColors.outline)),
               )).toList()),
           ],
-          if (card.associatedChapters.isNotEmpty) ...[
+          if (_refTitles(card).isNotEmpty) ...[
             const SizedBox(height: 12),
             Container(
               padding: const EdgeInsets.only(top: 8),
@@ -275,7 +282,7 @@ class _DramaCardPageState extends State<DramaCardPage> {
               child: Row(children: [
                 const Icon(Icons.menu_book, size: 14, color: AppColors.outline),
                 const SizedBox(width: 6),
-                Expanded(child: Text('关联：${card.associatedChapters.join('、')}', maxLines: 1, overflow: TextOverflow.ellipsis,
+                Expanded(child: Text('关联：${_refTitles(card).join('、')}', maxLines: 1, overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 11, color: AppColors.outline))),
               ]),
             ),

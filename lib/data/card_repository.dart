@@ -1,8 +1,8 @@
 // 卡片数据入口（CardRepository）。
 //
-// 卡片属于作品，整个作品只有一份卡片库。这里同样是 DocumentStore 的门面：
-// 界面仍然用 DramaCard 读写，落盘时由 DocumentStore 换算成 v2 结构。
-import '../models/drama_card_model.dart';
+// 卡片属于作品，整个作品只有一份卡片库。这里只是 DocumentStore 的门面：
+// 界面直接读写 Card（v2 结构），落盘由 DocumentStore 负责。
+import '../models/card_model.dart';
 import 'document_store.dart';
 
 class CardRepository {
@@ -11,21 +11,20 @@ class CardRepository {
 
   DocumentStore get _store => DocumentStore.i;
 
-  List<DramaCard> get all => _store.cardViews;
-  List<DramaCard> get starred => _store.cardViews.where((c) => c.isStarred).toList();
+  List<Card> get all => _store.cards;
+  List<Card> get starred => _store.cards.where((c) => c.starred).toList();
 
-  List<DramaCard> byType(CardType type) =>
-      _store.cardViews.where((c) => c.type == type).toList();
+  List<Card> byKind(CardType kind) =>
+      _store.cards.where((c) => c.kind == kind).toList();
 
-  int countByType(CardType type) => byType(type).length;
+  int countByKind(CardType kind) => byKind(kind).length;
 
-  void add(DramaCard card) {
-    _store.addCard(card);
-  }
+  /// 章节 ID → 标题。卡片上展示「关联：第一章」时用，改名后自动跟着变。
+  Map<String, String> get chapterTitles => _store.chapterTitles;
 
-  void remove(String id) {
-    _store.removeCard(id);
-  }
+  void add(Card card) => _store.addCard(card);
+
+  void remove(String id) => _store.removeCard(id);
 
   /// 界面上直接改了卡片对象（例如点收藏）后调用，标记需要落盘。
   void markDirty() => _store.markDirty();

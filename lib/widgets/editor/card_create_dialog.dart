@@ -1,9 +1,11 @@
-import 'package:flutter/material.dart';
-import '../../models/drama_card_model.dart';
+// 自研的 Card 模型与 Flutter 的 Card 组件同名，这里隐掉组件那个（本文件不用它）
+import 'package:flutter/material.dart' hide Card;
+import '../../models/card_model.dart';
+import '../../data/document_store.dart';
 import '../../theme/app_theme.dart';
 
 class CardCreateDialog extends StatefulWidget {
-  final ValueChanged<DramaCard> onCreate;
+  final ValueChanged<Card> onCreate;
 
   const CardCreateDialog({super.key, required this.onCreate});
 
@@ -133,16 +135,26 @@ class _CardCreateDialogState extends State<CardCreateDialog> {
               child: SizedBox(height: 48, child: FilledButton(
                 onPressed: () {
                   if (_formKey.currentState!.validate()) {
-                    final assoc = _assocCtrl.text.split(RegExp(r'[,，]')).map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
-                    final card = DramaCard(
-                      // ID 交给 DocumentStore 统一生成（card_<序号>），不再用时间戳
+                    final assoc = _assocCtrl.text
+                        .split(RegExp(r'[,，]'))
+                        .map((s) => s.trim())
+                        .where((s) => s.isNotEmpty)
+                        .toList();
+                    // 「标签 = 版本」：这里的每个标签落成一个版本快照
+                    final tags = _tags.isEmpty ? <String>['初版'] : List<String>.from(_tags);
+                    final desc = _descCtrl.text.trim();
+                    final card = Card(
+                      // ID 交给 DocumentStore 统一生成（card_<序号>），不用时间戳
                       id: '',
                       title: _nameCtrl.text.trim(),
-                      description: _descCtrl.text.trim(),
-                      type: _type,
-                      tags: List.from(_tags),
-                      isStarred: _starred,
-                      associatedChapters: assoc,
+                      kind: _type,
+                      currentTag: tags.first,
+                      starred: _starred,
+                      versions: tags
+                          .map((t) => CardVersion(tag: t, fields: {'描述': desc}))
+                          .toList(),
+                      // 关联存章节 ID，名字在这里解析一次
+                      chapterRefs: DocumentStore.i.resolveChapterRefs(assoc),
                     );
                     widget.onCreate(card);
                     Navigator.pop(context);

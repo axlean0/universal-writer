@@ -1,7 +1,8 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+// 自研的 Card 模型与 Flutter 的 Card 组件同名，这里隐掉组件那个（本文件不用它）
+import 'package:flutter/material.dart' hide Card;
 import '../../models/card_filter.dart';
-import '../../models/drama_card_model.dart';
+import '../../models/card_model.dart';
 import '../../models/editor_models.dart';
 import '../../data/card_repository.dart';
 import '../../data/document_commands.dart';
@@ -39,12 +40,12 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
 
   /// 右侧面板卡片区展示的卡片。
   /// 正文模式只看当前章关联的卡；剧作模式是中侧卡片管理区，右侧只做统计，这里给全集。
-  List<DramaCard> get _panelCards {
+  List<Card> get _panelCards {
     var list = CardRepository.i.all;
     if (_c.mode.isBody) {
       final chapterId = _c.activeChapterId;
       if (chapterId != null) {
-        list = list.where((c) => c.associatedChapterIds.contains(chapterId)).toList();
+        list = list.where((c) => c.chapterRefs.contains(chapterId)).toList();
       }
     }
     return list.where(_cardFilter.matches).toList();

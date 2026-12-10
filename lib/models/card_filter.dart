@@ -2,9 +2,9 @@
 //
 // 「一个标签 = 一个版本」之外，界面上只需要两种筛选：
 // - 收藏；
-// - 按卡片类型。
+// - 按卡片类型（kind）。
 // 正文-卡片的「筛选」菜单、剧作-卡片的「卡片统计」点击，都落到这里。
-import 'drama_card_model.dart';
+import 'card_model.dart';
 
 enum CardFilterKind { all, starred, type }
 
@@ -31,14 +31,14 @@ class CardFilter {
     }
   }
 
-  bool matches(DramaCard card) {
+  bool matches(Card card) {
     switch (kind) {
       case CardFilterKind.all:
         return true;
       case CardFilterKind.starred:
-        return card.isStarred;
+        return card.starred;
       case CardFilterKind.type:
-        return card.type == type;
+        return card.kind == type;
     }
   }
 

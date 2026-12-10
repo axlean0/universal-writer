@@ -5,7 +5,51 @@
 // - 卡片类型（kind）承担分类职责，标签只表示版本；
 // - 每个版本是一份内容快照（自由键值对）；
 // - currentTag 决定「默认显示哪个版本」，只是默认值，不改变已显式指定版本的引用。
-import 'drama_card_model.dart';
+
+/// 卡片类型（承担分类职责，不是版本）。
+enum CardType { character, location, faction, item, event, worldSetting, custom }
+
+extension CardTypeX on CardType {
+  String get label {
+    switch (this) {
+      case CardType.character:
+        return '角色';
+      case CardType.location:
+        return '地点';
+      case CardType.faction:
+        return '势力';
+      case CardType.item:
+        return '道具';
+      case CardType.event:
+        return '事件';
+      case CardType.worldSetting:
+        return '设定';
+      case CardType.custom:
+        return '自定义';
+    }
+  }
+
+  /// 新建卡片时按类型预填的字段名（第 5.6 节「字段模板」）。
+  /// 只是起手式，用户可以随意增删改。
+  List<String> get defaultFields {
+    switch (this) {
+      case CardType.character:
+        return ['姓名', '身份', '性格', '关系', '描述'];
+      case CardType.location:
+        return ['区域', '气候', '势力', '描述'];
+      case CardType.faction:
+        return ['性质', '首领', '立场', '描述'];
+      case CardType.item:
+        return ['外观', '功能', '来源', '描述'];
+      case CardType.event:
+        return ['时间', '地点', '参与者', '结果', '描述'];
+      case CardType.worldSetting:
+        return ['类别', '规则', '影响', '描述'];
+      case CardType.custom:
+        return ['描述'];
+    }
+  }
+}
 
 /// 一个版本 = 一个标签 + 一份内容快照。
 class CardVersion {
@@ -102,6 +146,20 @@ class Card {
   /// 所有版本标签。
   List<String> get tags => versions.map((v) => v.tag).toList();
 
+  /// 切换当前版本。返回是否切换成功（标签不存在时不动）。
+  bool setCurrentTag(String tag) {
+    if (!versions.any((v) => v.tag == tag)) return false;
+    currentTag = tag;
+    return true;
+  }
+
+  CardVersion? versionByTag(String tag) {
+    for (final v in versions) {
+      if (v.tag == tag) return v;
+    }
+    return null;
+  }
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'kind': kind.name,
@@ -164,52 +222,5 @@ class Card {
   static List<String> _stringList(Object? raw) {
     if (raw is! List) return <String>[];
     return raw.whereType<String>().toList();
-  }
-}
-
-/// 卡片与现有 `DramaCard`（界面层模型）之间的双向转换。
-///
-/// P0 只是把落盘格式换成 v2，卡片界面仍然使用 [DramaCard]；
-/// P2 会让界面直接读 [Card]，届时这里只剩历史兼容的读取用途。
-extension CardBridge on DramaCard {
-  /// 把界面模型转成 v2 结构。
-  ///
-  /// 现状：卡片界面只有一个「简介」输入框，所以每个标签都落成一个版本快照，
-  /// 内容相同、标签不同——这正是「一个标签 = 一个版本」的字面语义。
-  Card toCard(String id) {
-    final tagList = tags.isEmpty ? <String>['初版'] : tags;
-    return Card(
-      id: id,
-      title: title,
-      kind: type,
-      currentTag: tagList.first,
-      starred: isStarred,
-      volumeId: volumeId,
-      versions: tagList
-          .map((t) => CardVersion(tag: t, fields: {'描述': description}))
-          .toList(),
-      chapterRefs: associatedChapterIds,
-    );
-  }
-}
-
-/// v2 结构还原成界面模型。
-///
-/// [chapterTitles] 用于按章节 ID 反查标题，让卡片上的「关联」显示真实章节名，
-/// 章节改名后依然正确（关联本身存的是 ID）。
-extension CardToDramaCard on Card {
-  DramaCard toDramaCard({Map<String, String> chapterTitles = const {}}) {
-    return DramaCard(
-      id: id,
-      title: title,
-      description: currentDescription,
-      type: kind,
-      tags: tags,
-      isStarred: starred,
-      volumeId: volumeId,
-      associatedChapters:
-          chapterRefs.map((ref) => chapterTitles[ref] ?? ref).toList(),
-      associatedChapterIds: List<String>.from(chapterRefs),
-    );
   }
 }

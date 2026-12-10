@@ -11,7 +11,6 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../models/card_model.dart';
-import '../models/drama_card_model.dart';
 import '../models/editor_models.dart';
 import 'command_stack.dart';
 import 'demo_seed.dart';
@@ -29,7 +28,6 @@ class DocumentStore extends ChangeNotifier {
 
   EditorBook? _book;
   List<Card> _cards = <Card>[];
-  List<DramaCard> _cardViews = <DramaCard>[];
   ProjectStorage? _storage;
 
   bool _dirty = false;
@@ -50,11 +48,8 @@ class DocumentStore extends ChangeNotifier {
   EditorBook? get bookOrNull => _book;
   EditorBook get book => _book!;
 
-  /// 卡片库真源（v2 结构）。
+  /// 卡片库（v2 结构）——整个作品唯一一份，界面直接读写它。
   List<Card> get cards => _cards;
-
-  /// 卡片界面视图（与 [cards] 一一对应，界面直接改这里，保存时同步回真源）。
-  List<DramaCard> get cardViews => _cardViews;
 
   ProjectStorage? get storage => _storage;
   String? get bookDir => _storage?.bookDir;
@@ -113,7 +108,6 @@ class DocumentStore extends ChangeNotifier {
     }
 
     _syncIds();
-    _rebuildCardViews();
     _dirty = false;
     notifyListeners();
   }
@@ -139,7 +133,6 @@ class DocumentStore extends ChangeNotifier {
     _storage = storage;
     _book = book;
     _cards = <Card>[];
-    _cardViews = <DramaCard>[];
     _syncIds();
     _dirty = true;
     notifyListeners();
@@ -157,7 +150,6 @@ class DocumentStore extends ChangeNotifier {
     }
     _book = null;
     _cards = <Card>[];
-    _cardViews = <DramaCard>[];
     _storage = null;
     _dirty = false;
     _lastError = null;
@@ -193,7 +185,6 @@ class DocumentStore extends ChangeNotifier {
     _debounce = null;
     _saving = true;
     try {
-      _syncCardsFromViews();
       // 字数按全项目统一口径重算，保证正文.json 与界面显示一致
       for (final v in book.volumes) {
         for (final c in v.chapters) {
@@ -262,21 +253,32 @@ class DocumentStore extends ChangeNotifier {
 
   // ── 卡片 ──
 
-  /// 新增卡片：补全 ID、把关联章节名解析成章节 ID 后入库。
-  Card addCard(DramaCard view) {
-    final id = view.id.isEmpty ? ids.nextCardId() : view.id;
-    final card = view.toCard(id);
-    card.chapterRefs = resolveChapterRefs(view.associatedChapters);
-    _cards.add(card);
-    _cardViews.add(card.toDramaCard(chapterTitles: chapterTitles));
+  /// 新增卡片：补全 ID 后入库。
+  /// 关联章节由界面先解析成 ID（[resolveChapterRefs]），这里不再猜名字。
+  Card addCard(Card card) {
+    if (card.id.isEmpty) {
+      _cards.add(Card(
+        id: ids.nextCardId(),
+        title: card.title,
+        kind: card.kind,
+        currentTag: card.currentTag,
+        starred: card.starred,
+        volumeId: card.volumeId,
+        versions: card.versions,
+        chapterRefs: card.chapterRefs,
+      ));
+    } else {
+      _cards.add(card);
+    }
     markDirty();
-    return card;
+    notifyListeners();
+    return _cards.last;
   }
 
   void removeCard(String id) {
     _cards.removeWhere((c) => c.id == id);
-    _cardViews.removeWhere((c) => c.id == id);
     markDirty();
+    notifyListeners();
   }
 
   /// 把「第一章」这类章节名解析成章节 ID；已经是 ID 的原样保留。
@@ -337,36 +339,5 @@ class DocumentStore extends ChangeNotifier {
       chapters: chapters,
       cards: _cards.map((c) => c.id),
     );
-  }
-
-  void _rebuildCardViews() {
-    final titles = chapterTitles;
-    _cardViews = _cards
-        .map((c) => c.toDramaCard(chapterTitles: titles))
-        .toList(growable: true);
-  }
-
-  /// 卡片界面上改动过的字段（标题 / 收藏 / 简介）写回 v2 真源。
-  void _syncCardsFromViews() {
-    final byId = <String, Card>{for (final c in _cards) c.id: c};
-    for (final view in _cardViews) {
-      final base = byId[view.id];
-      if (base == null) continue;
-      base.title = view.title;
-      base.kind = view.type;
-      base.starred = view.isStarred;
-      base.chapterRefs = List<String>.from(view.associatedChapterIds);
-
-      final current = base.currentVersion;
-      if (current == null) {
-        final tag = view.tags.isNotEmpty ? view.tags.first : '初版';
-        base.versions = [
-          CardVersion(tag: tag, fields: {'描述': view.description}),
-        ];
-        base.currentTag = tag;
-      } else {
-        current.fields['描述'] = view.description;
-      }
-    }
   }
 }

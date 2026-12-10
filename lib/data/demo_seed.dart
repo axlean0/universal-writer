@@ -7,7 +7,6 @@
 // 这里的数据是「示例数据」，可以随时按新结构重建——不属于用户数据，
 // 不要为它写迁移脚本。
 import '../models/card_model.dart';
-import '../models/drama_card_model.dart';
 import '../models/editor_models.dart';
 import 'io_adapter.dart';
 import 'project_storage.dart';

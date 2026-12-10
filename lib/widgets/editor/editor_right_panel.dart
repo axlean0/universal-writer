@@ -1,6 +1,7 @@
-import 'package:flutter/material.dart';
+// 自研的 Card 模型与 Flutter 的 Card 组件同名，这里隐掉组件那个（本文件不用它）
+import 'package:flutter/material.dart' hide Card;
 import '../../models/card_filter.dart';
-import '../../models/drama_card_model.dart';
+import '../../models/card_model.dart';
 import '../../models/editor_models.dart';
 import '../../theme/app_theme.dart';
 
@@ -28,10 +29,10 @@ class EditorRightPanel extends StatefulWidget {
   final List<String> outlineFilterLabels;
 
   /// 卡片标签页展示的卡片（正文模式下已按当前章过滤好）。
-  final List<DramaCard> cards;
+  final List<Card> cards;
 
   /// 全量卡片库，用于剧作模式的分类统计。
-  final List<DramaCard> allCards;
+  final List<Card> allCards;
 
   final CardFilter cardFilter;
   final ValueChanged<CardFilter>? onCardFilterChanged;
@@ -265,7 +266,7 @@ class _EditorRightPanelState extends State<EditorRightPanel> {
                       maxLines: 1, overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 13, color: AppColors.onSurface))),
                   const SizedBox(width: 6),
-                  Text(card.type.label,
+                  Text(card.kind.label,
                       style: const TextStyle(fontSize: 11, color: AppColors.outline)),
                 ]),
               );
