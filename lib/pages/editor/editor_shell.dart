@@ -85,6 +85,12 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
 
   // ── 快速查看内容 ──
 
+  /// 右侧「快速查看」的内容。
+  ///
+  /// - 剧作模式：章纲 → 卷纲 → 总纲，逐级回退（原有正确逻辑，保留）；
+  /// - 正文模式：跟随当前章显示正文摘要。
+  ///   原来固定返回 `book.outlinePreview`，那是示例字符串且不落盘，
+  ///   重新打开作品后一直是空的，也不会随切章变化（缺陷 6.6）。
   String get _outlineContent {
     if (_c.mode.isDrama) {
       final chapter = _c.activeChapter;
@@ -93,7 +99,13 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
       if (volume != null) return volume.dramaOutline;
       return _c.book.dramaOutline;
     }
-    return _c.book.outlinePreview;
+
+    final chapter = _c.activeChapter;
+    if (chapter == null) return '选择章节后显示正文摘要';
+    final text = chapter.body.trim();
+    if (text.isEmpty) return '本章正文还是空的';
+    const limit = 300;
+    return text.length > limit ? '${text.substring(0, limit)}…' : text;
   }
 
   List<String> get _outlineFilterLabels {
