@@ -18,10 +18,6 @@ abstract class DocumentCommand {
 
   /// 撤销：把改动还原。
   void revert(EditorBook book);
-
-  /// 与上一条命令合并（同一段连续输入不必每次敲键都进栈）。
-  /// 返回 true 表示已并入，本条不再入栈。
-  bool mergeWith(DocumentCommand previous) => false;
 }
 
 class CommandStack {
@@ -36,11 +32,11 @@ class CommandStack {
   int get undoDepth => _undo.length;
 
   /// 记录一条已经发生的改动。
+  ///
+  /// 不做合并：编辑器已经按「停手 0.4 秒」把输入切成一段一段，
+  /// 一段就是一步撤销。合并会让一次撤销吃掉整场输入，而且合并方向一旦写反，
+  /// 栈里留下的是旧的 after（redo 只能回到半截）——这是踩过的坑，别再合。
   void push(DocumentCommand command) {
-    if (_undo.isNotEmpty && _undo.last.mergeWith(command)) {
-      _redo.clear();
-      return;
-    }
     _undo.add(command);
     if (_undo.length > maxDepth) _undo.removeAt(0);
     _redo.clear();
@@ -66,5 +62,14 @@ class CommandStack {
   void clear() {
     _undo.clear();
     _redo.clear();
+  }
+
+  /// 丢弃满足条件的命令（两个栈都清）。
+  ///
+  /// 用在一个章/卷被删掉之后：栈里针对它的文字命令已经无处可撤，
+  /// 留着只会让「撤销」按下去没反应。
+  void purgeWhere(bool Function(DocumentCommand command) test) {
+    _undo.removeWhere(test);
+    _redo.removeWhere(test);
   }
 }

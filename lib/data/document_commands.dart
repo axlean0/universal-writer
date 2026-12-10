@@ -6,16 +6,22 @@ import '../models/editor_models.dart';
 import 'command_stack.dart';
 import 'word_count.dart';
 
+/// 撤销是否覆盖卷章结构（新建/删除/重命名卷章）。
+///
+/// **作者已决定：撤销只作用于文字，不动卷章结构。** 所以这里是 false，
+/// 结构类命令不会入栈。相关命令实现与单测都保留着，以后要开只需改这一处。
+const bool kUndoStructuralChanges = false;
+
 /// 正文/标题改动。
 ///
-/// 连续输入会合并成一条：编辑器按「停手 0.6 秒」提交一次，
-/// 合并时保留最早的 before、更新最新的 after。
+/// 编辑器按「停手 0.4 秒」把一段输入提交成一条命令；
+/// 一段就是一歩撤销，不做跨段合并。
 class TextEditCommand extends DocumentCommand {
   final String chapterId;
   final String beforeTitle;
   final String beforeBody;
-  String afterTitle;
-  String afterBody;
+  final String afterTitle;
+  final String afterBody;
 
   TextEditCommand({
     required this.chapterId,
@@ -44,15 +50,6 @@ class TextEditCommand extends DocumentCommand {
     chapter.title = beforeTitle;
     chapter.body = beforeBody;
     chapter.wordCount = countWords(beforeBody);
-  }
-
-  @override
-  bool mergeWith(DocumentCommand previous) {
-    if (previous is! TextEditCommand) return false;
-    if (previous.chapterId != chapterId) return false;
-    previous.afterTitle = afterTitle;
-    previous.afterBody = afterBody;
-    return true;
   }
 }
 

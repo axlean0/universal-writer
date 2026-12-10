@@ -3,8 +3,9 @@
 // 现在它只是 DocumentStore 的门面：方法签名保持不变，页面调用处几乎不用改。
 // 数据只存在 DocumentStore 一份，页面不要自己再存一份。
 //
-// 结构性改动（新建/重命名/删除卷章）在这里顺手记一条命令，
-// 这样撤销/重做就能覆盖卷章结构，而不只是正文文本。
+// 结构性改动（新建/重命名/删除卷章）默认**不进撤销栈**——作者决定撤销只作用于
+// 文字。命令实现仍在（`document_commands.dart`），把 kUndoStructuralChanges
+// 改成 true 就能一起纳入撤销。
 import '../models/editor_models.dart';
 import 'document_commands.dart';
 import 'document_store.dart';
@@ -45,7 +46,12 @@ class EditorRepository {
       order: book.volumes.length,
     );
     book.volumes.add(volume);
-    _store.pushCommand(AddVolumeCommand(volume: volume, index: book.volumes.length - 1));
+    if (kUndoStructuralChanges) {
+      _store.pushCommand(
+          AddVolumeCommand(volume: volume, index: book.volumes.length - 1));
+    } else {
+      _store.markDirty();
+    }
   }
 
   void addChapter(String volumeId, String name) {
@@ -58,11 +64,15 @@ class EditorRepository {
         order: v.chapters.length,
       );
       v.chapters.add(chapter);
-      _store.pushCommand(AddChapterCommand(
-        volumeId: volumeId,
-        chapter: chapter,
-        index: v.chapters.length - 1,
-      ));
+      if (kUndoStructuralChanges) {
+        _store.pushCommand(AddChapterCommand(
+          volumeId: volumeId,
+          chapter: chapter,
+          index: v.chapters.length - 1,
+        ));
+      } else {
+        _store.markDirty();
+      }
       return;
     }
   }
@@ -72,11 +82,15 @@ class EditorRepository {
     if (c == null || c.title == newName) return;
     final before = c.title;
     c.title = newName;
-    _store.pushCommand(RenameChapterCommand(
-      chapterId: chapterId,
-      before: before,
-      after: newName,
-    ));
+    if (kUndoStructuralChanges) {
+      _store.pushCommand(RenameChapterCommand(
+        chapterId: chapterId,
+        before: before,
+        after: newName,
+      ));
+    } else {
+      _store.markDirty();
+    }
   }
 
   void renameVolume(String volumeId, String newName) {
@@ -84,11 +98,15 @@ class EditorRepository {
     if (v == null || v.title == newName) return;
     final before = v.title;
     v.title = newName;
-    _store.pushCommand(RenameVolumeCommand(
-      volumeId: volumeId,
-      before: before,
-      after: newName,
-    ));
+    if (kUndoStructuralChanges) {
+      _store.pushCommand(RenameVolumeCommand(
+        volumeId: volumeId,
+        before: before,
+        after: newName,
+      ));
+    } else {
+      _store.markDirty();
+    }
   }
 
   void deleteChapter(String chapterId) {
@@ -97,11 +115,17 @@ class EditorRepository {
       final index = v.chapters.indexWhere((c) => c.id == chapterId);
       if (index < 0) continue;
       final chapter = v.chapters.removeAt(index);
-      _store.pushCommand(DeleteChapterCommand(
-        volumeId: v.id,
-        chapter: chapter,
-        index: index,
-      ));
+      if (kUndoStructuralChanges) {
+        _store.pushCommand(DeleteChapterCommand(
+          volumeId: v.id,
+          chapter: chapter,
+          index: index,
+        ));
+      } else {
+        // 结构操作不进撤销栈，但要把栈里针对这一章的文字命令清掉
+        _store.dropHistoryFor([chapterId]);
+        _store.markDirty();
+      }
       return;
     }
   }
@@ -112,6 +136,11 @@ class EditorRepository {
     final index = book.volumes.indexWhere((v) => v.id == volumeId);
     if (index < 0) return;
     final volume = book.volumes.removeAt(index);
-    _store.pushCommand(DeleteVolumeCommand(volume: volume, index: index));
+    if (kUndoStructuralChanges) {
+      _store.pushCommand(DeleteVolumeCommand(volume: volume, index: index));
+    } else {
+      _store.dropHistoryFor(volume.chapters.map((c) => c.id));
+      _store.markDirty();
+    }
   }
 }

@@ -15,6 +15,7 @@ import '../models/drama_card_model.dart';
 import '../models/editor_models.dart';
 import 'command_stack.dart';
 import 'demo_seed.dart';
+import 'document_commands.dart';
 import 'id_gen.dart';
 import 'project_storage.dart';
 import 'word_count.dart';
@@ -248,6 +249,15 @@ class DocumentStore extends ChangeNotifier {
     markDirty();
     notifyListeners();
     return true;
+  }
+
+  /// 章节被删除后，丢掉栈里针对这些章节的文字命令，
+  /// 免得「撤销」按下去没反应（结构操作本身不进栈）。
+  void dropHistoryFor(Iterable<String> chapterIds) {
+    final ids = chapterIds.toSet();
+    if (ids.isEmpty) return;
+    commands.purgeWhere((c) => c is TextEditCommand && ids.contains(c.chapterId));
+    notifyListeners();
   }
 
   // ── 卡片 ──

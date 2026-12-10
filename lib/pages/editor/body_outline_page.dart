@@ -9,7 +9,7 @@ import '../../data/word_count.dart';
 ///
 /// 两条约定：
 /// 1. 每敲一个字就写回数据模型（缺陷 6.1），切章不会再丢字；
-/// 2. 撤销不再在这里做「文本快照」，而是按「停手 0.6 秒」把这一轮改动
+/// 2. 撤销不再在这里做「文本快照」，而是按「停手 0.4 秒」把这一轮改动
 ///    提交给文档级命令栈（缺陷 6.8）。
 class BodyOutlinePage extends StatefulWidget {
   final Chapter chapter;
@@ -19,7 +19,7 @@ class BodyOutlinePage extends StatefulWidget {
   /// 内容有实际改动时回调，父级据此调度落盘。
   final VoidCallback? onEdited;
 
-  /// 一轮输入结束（停手 0.6 秒 / 切章 / 退出）时提交这条改动，
+  /// 一轮输入结束（停手 0.4 秒 / 切章 / 退出）时提交这条改动，
   /// 用于记进撤销栈：(改动前标题, 改动前正文, 改动后标题, 改动后正文)。
   final void Function(String beforeTitle, String beforeBody,
       String afterTitle, String afterBody)? onTextCommitted;
@@ -49,7 +49,10 @@ class BodyOutlinePageState extends State<BodyOutlinePage> {
   late String _committedBody;
 
   Timer? _commitTimer;
-  static const _commitDelay = Duration(milliseconds: 600);
+
+  /// 「停手」多久算一段输入结束。太长会让一次撤销吃掉整场输入，
+  /// 太短会把正常打字切得稀碎，0.4 秒是实测比较贴近手感的值。
+  static const _commitDelay = Duration(milliseconds: 400);
 
   int get wordCount => countWords(_bodyCtrl.text);
 
