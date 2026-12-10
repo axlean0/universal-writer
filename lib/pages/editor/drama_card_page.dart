@@ -10,10 +10,16 @@ class DramaCardPage extends StatefulWidget {
   final CardFilter filter;
   final ValueChanged<CardFilter>? onFilterChanged;
 
+  /// 是否处于卡片管理模式。由右侧功能格的「管理」按钮控制，这里只读。
+  final bool manageMode;
+  final ValueChanged<bool>? onManageModeChanged;
+
   const DramaCardPage({
     super.key,
     this.filter = CardFilter.all,
     this.onFilterChanged,
+    this.manageMode = false,
+    this.onManageModeChanged,
   });
 
   @override
@@ -22,11 +28,17 @@ class DramaCardPage extends StatefulWidget {
 
 class _DramaCardPageState extends State<DramaCardPage> {
   final CardRepository _repo = CardRepository.i;
-  bool _manageMode = false;
   final Set<String> _selectedIds = {};
   int _viewMode = 1; // 0=list, 1=medium(default), 2=compact
 
-  void _toggleManage() => setState(() { _manageMode = !_manageMode; _selectedIds.clear(); });
+  @override
+  void didUpdateWidget(DramaCardPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // 退出管理模式时清空选中，避免残留勾选
+    if (oldWidget.manageMode && !widget.manageMode) _selectedIds.clear();
+  }
+
+  void _toggleManage() => widget.onManageModeChanged?.call(!widget.manageMode);
   void _toggleSelect(String id) => setState(() {
     if (_selectedIds.contains(id)) { _selectedIds.remove(id); } else { _selectedIds.add(id); }
   });
@@ -94,7 +106,7 @@ class _DramaCardPageState extends State<DramaCardPage> {
         ),
       ),
       // ── Batch Bar ──
-      if (_manageMode)
+      if (widget.manageMode)
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
           decoration: const BoxDecoration(
@@ -163,12 +175,12 @@ class _DramaCardPageState extends State<DramaCardPage> {
   Widget _cardRow(DramaCard card) {
     final sel = _selectedIds.contains(card.id);
     return InkWell(
-      onTap: _manageMode ? () => _toggleSelect(card.id) : null,
+      onTap: widget.manageMode ? () => _toggleSelect(card.id) : null,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         color: Colors.white,
         child: Row(children: [
-          if (_manageMode) ...[
+          if (widget.manageMode) ...[
             Icon(sel ? Icons.check_box : Icons.check_box_outline_blank, size: 20, color: AppColors.primary),
             const SizedBox(width: 12),
           ],
@@ -224,7 +236,7 @@ class _DramaCardPageState extends State<DramaCardPage> {
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            if (_manageMode) ...[
+            if (widget.manageMode) ...[
               GestureDetector(
                 onTap: () => _toggleSelect(card.id),
                 child: Icon(sel ? Icons.check_box : Icons.check_box_outline_blank, size: 18, color: AppColors.primary),
@@ -291,5 +303,4 @@ class _DramaCardPageState extends State<DramaCardPage> {
 
   // Public API for EditorShell
   void showCreateDialog() => _showCreateDialog();
-  void toggleManage() => _toggleManage();
 }

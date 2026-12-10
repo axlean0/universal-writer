@@ -33,6 +33,9 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
   /// 卡片筛选条件：正文-卡片的「筛选」与剧作-卡片的「卡片统计」共用一份。
   CardFilter _cardFilter = CardFilter.all;
 
+  /// 剧作-卡片的批量管理模式（由右侧功能格的「管理」按钮控制）。
+  bool _cardManageMode = false;
+
   /// 右侧面板卡片区展示的卡片。
   /// 正文模式只看当前章关联的卡；剧作模式是中侧卡片管理区，右侧只做统计，这里给全集。
   List<DramaCard> get _panelCards {
@@ -76,6 +79,8 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
         return DramaCardPage(
           filter: _cardFilter,
           onFilterChanged: (f) => setState(() => _cardFilter = f),
+          manageMode: _cardManageMode,
+          onManageModeChanged: (v) => setState(() => _cardManageMode = v),
         );
     }
   }
@@ -201,7 +206,11 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
   }
 
   void _onControllerChanged() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() {
+      // 离开剧作-卡片就退出管理模式，避免回来时底部管理栏还在
+      if (_c.mode != EditorPaneMode.dramaCard) _cardManageMode = false;
+    });
   }
 
   @override
@@ -296,6 +305,9 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
                         cardFilter: _cardFilter,
                         onCardFilterChanged: (f) => setState(() => _cardFilter = f),
                         onCreateCard: _createCard,
+                        isManagingCards: _cardManageMode,
+                        onToggleCardManage: () =>
+                            setState(() => _cardManageMode = !_cardManageMode),
                         onSelectBookOutline: _c.selectBook,
                         onTabChanged: _c.setTab,
                         onUndo: () => _editorKey.currentState?.handleUndo(),

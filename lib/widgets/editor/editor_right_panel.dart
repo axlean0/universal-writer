@@ -39,6 +39,10 @@ class EditorRightPanel extends StatefulWidget {
   /// 新建卡片。
   final VoidCallback? onCreateCard;
 
+  /// 剧作-卡片的「管理」按钮：进入/退出卡片批量管理模式。
+  final bool isManagingCards;
+  final VoidCallback? onToggleCardManage;
+
   const EditorRightPanel({
     super.key,
     this.onToggleCollapse, this.onToggleReadOnly, this.onToggleFullscreen,
@@ -56,6 +60,8 @@ class EditorRightPanel extends StatefulWidget {
     this.cardFilter = CardFilter.all,
     this.onCardFilterChanged,
     this.onCreateCard,
+    this.isManagingCards = false,
+    this.onToggleCardManage,
   });
 
   @override
@@ -413,8 +419,16 @@ class _EditorRightPanelState extends State<EditorRightPanel> {
               children: [
                 _fnBtn(Icons.fullscreen, '全屏', widget.onToggleFullscreen),
                 _fnBtn(Icons.self_improvement, '专注', widget.onToggleFocus),
-                _fnBtn(Icons.undo, '撤销', widget.canUndo ? widget.onUndo : null),
-                _fnBtn(Icons.redo, '重做', widget.canRedo ? widget.onRedo : null),
+                // 第二排：中侧是文本编辑器时才需要撤销/重做；
+                // 剧作-卡片的中间是卡片管理区，按设计稿换成管理/关联。
+                if (widget.editorMode == EditorMode.drama) ...[
+                  _fnBtn(Icons.dashboard_customize, '管理', widget.onToggleCardManage,
+                      active: widget.isManagingCards),
+                  _fnBtn(Icons.link, '关联', null),
+                ] else ...[
+                  _fnBtn(Icons.undo, '撤销', widget.canUndo ? widget.onUndo : null),
+                  _fnBtn(Icons.redo, '重做', widget.canRedo ? widget.onRedo : null),
+                ],
                 _fnBtn(Icons.visibility, '显示', null),
                 _fnBtn(Icons.lock, '只读', widget.onToggleReadOnly, active: widget.isReadOnly),
                 _fnBtn(Icons.save, '保存', widget.onSave),
