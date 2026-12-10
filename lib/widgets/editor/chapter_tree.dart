@@ -94,6 +94,12 @@ class _ChapterTreeState extends State<ChapterTree> {
   void initState() {
     super.initState();
     _mode = widget.initialMode;
+    // 一进来就让「当前卷」有值：优先选中章所在的卷，其次剧作选中的卷
+    final chapterId = widget.activeChapterId;
+    if (chapterId != null) {
+      _currentVolumeId = _volumeOfChapter(chapterId)?.id;
+    }
+    _currentVolumeId ??= widget.activeVolumeId;
   }
 
   @override
@@ -415,12 +421,19 @@ class _ChapterTreeState extends State<ChapterTree> {
 
   List<Widget> _buildVolume(Volume v) {
     final expanded = _expandedVolumeIds.contains(v.id);
-    final isActive = widget.activeVolumeId == v.id && _mode == EditorMode.drama;
+    // 卷的选中态有两个来源，视觉上是同一个「当前卷」：
+    // - 剧作模式下选中这一卷（右侧编辑卷纲）；
+    // - 正文模式下这一卷是「当前卷」（新建章会落到这里）。
+    // 之前正文模式下点卷名没有任何反馈，用户不知道自己选中的是哪一卷。
+    final isActive = _currentVolumeId == v.id ||
+        (widget.activeVolumeId == v.id && _mode == EditorMode.drama);
     return [
       Padding(
         padding: const EdgeInsets.only(bottom: 2),
         child: Material(
-          color: isActive ? AppColors.secondaryContainer.withAlpha(40) : Colors.transparent,
+          color: isActive
+              ? AppColors.secondaryContainer.withAlpha(70)
+              : Colors.transparent,
           borderRadius: BorderRadius.circular(AppRadius.lg),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
