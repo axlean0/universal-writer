@@ -24,6 +24,8 @@ class CardRepository {
 
   void add(Card card) => _store.addCard(card);
 
+  void replace(Card card) => _store.replaceCard(card);
+
   void remove(String id) => _store.removeCard(id);
 
   /// 界面上直接改了卡片对象（例如点收藏）后调用，标记需要落盘。

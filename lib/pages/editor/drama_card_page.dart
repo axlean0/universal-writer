@@ -4,7 +4,7 @@ import '../../models/card_filter.dart';
 import '../../models/card_model.dart';
 import '../../data/card_repository.dart';
 import '../../theme/app_theme.dart';
-import '../../widgets/editor/card_create_dialog.dart';
+import '../../widgets/editor/card_edit_dialog.dart';
 
 class DramaCardPage extends StatefulWidget {
   /// 当前筛选条件。由编辑器状态统一持有，右侧「卡片统计」点击也改它。
@@ -60,9 +60,21 @@ class _DramaCardPageState extends State<DramaCardPage> {
   String get _filterLabel => widget.filter.label;
 
   void _showCreateDialog() {
-    showDialog(context: context, builder: (_) => CardCreateDialog(
-      onCreate: (card) => setState(() => _repo.add(card)),
-    ));
+    showDialog(
+      context: context,
+      builder: (_) => CardEditDialog(onSave: (card) => setState(() => _repo.add(card))),
+    );
+  }
+
+  /// 点卡片 = 编辑卡片（管理模式下的点击用于勾选）。
+  void _openCard(Card card) {
+    showDialog(
+      context: context,
+      builder: (_) => CardEditDialog(
+        card: card,
+        onSave: (edited) => setState(() => _repo.replace(edited)),
+      ),
+    );
   }
 
   @override
@@ -182,7 +194,7 @@ class _DramaCardPageState extends State<DramaCardPage> {
   Widget _cardRow(Card card) {
     final sel = _selectedIds.contains(card.id);
     return InkWell(
-      onTap: widget.manageMode ? () => _toggleSelect(card.id) : null,
+      onTap: widget.manageMode ? () => _toggleSelect(card.id) : () => _openCard(card),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         color: Colors.white,
@@ -231,13 +243,16 @@ class _DramaCardPageState extends State<DramaCardPage> {
 
   Widget _cardTile(Card card) {
     final sel = _selectedIds.contains(card.id);
-    return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(AppRadius.xl),
-      elevation: 0,
-      child: Container(
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
+    return GestureDetector(
+      // 管理模式下的点击用于勾选，普通模式点卡片 = 编辑
+      onTap: widget.manageMode ? null : () => _openCard(card),
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(AppRadius.xl),
+        elevation: 0,
+        child: Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(AppRadius.xl),
           border: Border.all(color: AppColors.outlineVariant, width: 0.3),
         ),
@@ -288,6 +303,7 @@ class _DramaCardPageState extends State<DramaCardPage> {
             ),
           ],
         ]),
+        ),
       ),
     );
   }

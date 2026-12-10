@@ -9,7 +9,7 @@ import '../../data/document_commands.dart';
 import '../../data/document_store.dart';
 import '../../data/editor_repository.dart';
 import '../../theme/app_theme.dart';
-import '../../widgets/editor/card_create_dialog.dart';
+import '../../widgets/editor/card_edit_dialog.dart';
 import '../../widgets/editor/chapter_tree.dart';
 import '../../widgets/editor/editor_top_bar.dart';
 import '../../widgets/editor/editor_right_panel.dart';
@@ -52,8 +52,8 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
   }
 
   void _createCard() {
-    showDialog(context: context, builder: (_) => CardCreateDialog(
-      onCreate: (card) {
+    showDialog(context: context, builder: (_) => CardEditDialog(
+      onSave: (card) {
         CardRepository.i.add(card);
         setState(() {});
       },

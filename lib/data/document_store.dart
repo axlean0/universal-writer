@@ -281,6 +281,18 @@ class DocumentStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 用编辑后的卡片替换原卡片（ID 不变）。
+  void replaceCard(Card card) {
+    final index = _cards.indexWhere((c) => c.id == card.id);
+    if (index >= 0) {
+      _cards[index] = card;
+    } else {
+      _cards.add(card);
+    }
+    markDirty();
+    notifyListeners();
+  }
+
   /// 把「第一章」这类章节名解析成章节 ID；已经是 ID 的原样保留。
   /// 找不到对应章节的条目会被丢弃（P2 会改成选章节而不是填名字）。
   List<String> resolveChapterRefs(List<String> namesOrIds) {
