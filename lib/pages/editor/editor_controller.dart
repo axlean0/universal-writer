@@ -66,8 +66,6 @@ class EditorController extends ChangeNotifier {
 
   int wordCount = 0;
   int elapsedSeconds = 0;
-  bool canUndo = false;
-  bool canRedo = false;
 
   Timer? _clock;
 
@@ -168,13 +166,6 @@ class EditorController extends ChangeNotifier {
   void setWordCount(int value) {
     if (wordCount == value) return;
     wordCount = value;
-    notifyListeners();
-  }
-
-  void setUndoRedo({required bool canUndo, required bool canRedo}) {
-    if (this.canUndo == canUndo && this.canRedo == canRedo) return;
-    this.canUndo = canUndo;
-    this.canRedo = canRedo;
     notifyListeners();
   }
 

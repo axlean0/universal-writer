@@ -2,7 +2,11 @@
 //
 // 现在它只是 DocumentStore 的门面：方法签名保持不变，页面调用处几乎不用改。
 // 数据只存在 DocumentStore 一份，页面不要自己再存一份。
+//
+// 结构性改动（新建/重命名/删除卷章）在这里顺手记一条命令，
+// 这样撤销/重做就能覆盖卷章结构，而不只是正文文本。
 import '../models/editor_models.dart';
+import 'document_commands.dart';
 import 'document_store.dart';
 
 class EditorRepository {
@@ -34,54 +38,80 @@ class EditorRepository {
 
   void addVolume(String name) {
     final book = _store.book;
-    book.volumes.add(Volume(
+    final volume = Volume(
       id: _store.ids.nextVolumeId(),
       title: name,
       chapters: <Chapter>[],
       order: book.volumes.length,
-    ));
-    _store.markDirty();
+    );
+    book.volumes.add(volume);
+    _store.pushCommand(AddVolumeCommand(volume: volume, index: book.volumes.length - 1));
   }
 
   void addChapter(String volumeId, String name) {
     final book = _store.book;
     for (final v in book.volumes) {
       if (v.id != volumeId) continue;
-      v.chapters.add(Chapter(
+      final chapter = Chapter(
         id: _store.ids.nextChapterId(),
         title: name,
         order: v.chapters.length,
+      );
+      v.chapters.add(chapter);
+      _store.pushCommand(AddChapterCommand(
+        volumeId: volumeId,
+        chapter: chapter,
+        index: v.chapters.length - 1,
       ));
-      _store.markDirty();
       return;
     }
   }
 
   void renameChapter(String chapterId, String newName) {
     final c = chapterById(chapterId);
-    if (c == null) return;
+    if (c == null || c.title == newName) return;
+    final before = c.title;
     c.title = newName;
-    _store.markDirty();
+    _store.pushCommand(RenameChapterCommand(
+      chapterId: chapterId,
+      before: before,
+      after: newName,
+    ));
   }
 
   void renameVolume(String volumeId, String newName) {
     final v = volumeById(volumeId);
-    if (v == null) return;
+    if (v == null || v.title == newName) return;
+    final before = v.title;
     v.title = newName;
-    _store.markDirty();
+    _store.pushCommand(RenameVolumeCommand(
+      volumeId: volumeId,
+      before: before,
+      after: newName,
+    ));
   }
 
   void deleteChapter(String chapterId) {
     if (!_store.isOpen) return;
     for (final v in _store.book.volumes) {
-      v.chapters.removeWhere((c) => c.id == chapterId);
+      final index = v.chapters.indexWhere((c) => c.id == chapterId);
+      if (index < 0) continue;
+      final chapter = v.chapters.removeAt(index);
+      _store.pushCommand(DeleteChapterCommand(
+        volumeId: v.id,
+        chapter: chapter,
+        index: index,
+      ));
+      return;
     }
-    _store.markDirty();
   }
 
   void deleteVolume(String volumeId) {
     if (!_store.isOpen) return;
-    _store.book.volumes.removeWhere((v) => v.id == volumeId);
-    _store.markDirty();
+    final book = _store.book;
+    final index = book.volumes.indexWhere((v) => v.id == volumeId);
+    if (index < 0) return;
+    final volume = book.volumes.removeAt(index);
+    _store.pushCommand(DeleteVolumeCommand(volume: volume, index: index));
   }
 }

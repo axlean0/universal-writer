@@ -1,23 +1,36 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../../models/editor_models.dart';
 import '../../theme/app_theme.dart';
+import '../../data/word_count.dart';
 
+/// 正文编辑器（正文-大纲 / 正文-卡片的中间工作区）。
+///
+/// 两条约定：
+/// 1. 每敲一个字就写回数据模型（缺陷 6.1），切章不会再丢字；
+/// 2. 撤销不再在这里做「文本快照」，而是按「停手 0.6 秒」把这一轮改动
+///    提交给文档级命令栈（缺陷 6.8）。
 class BodyOutlinePage extends StatefulWidget {
   final Chapter chapter;
   final bool readOnly;
   final ValueChanged<int>? onWordCountChanged;
-  final ValueChanged<bool>? onUndoRedoChanged;
 
   /// 内容有实际改动时回调，父级据此调度落盘。
   final VoidCallback? onEdited;
+
+  /// 一轮输入结束（停手 0.6 秒 / 切章 / 退出）时提交这条改动，
+  /// 用于记进撤销栈：(改动前标题, 改动前正文, 改动后标题, 改动后正文)。
+  final void Function(String beforeTitle, String beforeBody,
+      String afterTitle, String afterBody)? onTextCommitted;
 
   const BodyOutlinePage({
     super.key,
     required this.chapter,
     this.readOnly = false,
     this.onWordCountChanged,
-    this.onUndoRedoChanged,
     this.onEdited,
+    this.onTextCommitted,
   });
 
   @override
@@ -28,22 +41,25 @@ class BodyOutlinePageState extends State<BodyOutlinePage> {
   late TextEditingController _titleCtrl;
   late TextEditingController _bodyCtrl;
 
-  final List<_TextSnapshot> _undoStack = [];
-  final List<_TextSnapshot> _redoStack = [];
-  DateTime _lastSnapshot = DateTime.now();
-  bool _suppressSnapshots = false;
-
-  /// 程序化改文本（切章、撤销重做）时置位，避免把「回填」当成用户输入。
+  /// 程序化改文本（切章回填、撤销重做）时置位，避免把「回填」当成用户输入。
   bool _suppressEcho = false;
 
-  bool get _canUndo => _undoStack.isNotEmpty;
-  bool get _canRedo => _redoStack.isNotEmpty;
+  /// 上一次已经提交进撤销栈的内容。
+  late String _committedTitle;
+  late String _committedBody;
+
+  Timer? _commitTimer;
+  static const _commitDelay = Duration(milliseconds: 600);
+
+  int get wordCount => countWords(_bodyCtrl.text);
 
   @override
   void initState() {
     super.initState();
     _titleCtrl = TextEditingController(text: widget.chapter.title);
     _bodyCtrl = TextEditingController(text: widget.chapter.body);
+    _committedTitle = widget.chapter.title;
+    _committedBody = widget.chapter.body;
     _titleCtrl.addListener(_onTextChanged);
     _bodyCtrl.addListener(_onTextChanged);
     _notifyStats();
@@ -53,16 +69,32 @@ class BodyOutlinePageState extends State<BodyOutlinePage> {
   void didUpdateWidget(BodyOutlinePage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.chapter.id != widget.chapter.id) {
+      // 换章前先把上一章没提交的改动提交掉
+      _commitPending();
       _suppressEcho = true;
       _titleCtrl.text = widget.chapter.title;
       _bodyCtrl.text = widget.chapter.body;
       _suppressEcho = false;
-      _undoStack.clear();
-      _redoStack.clear();
+      _committedTitle = widget.chapter.title;
+      _committedBody = widget.chapter.body;
       _notifyStats();
-      _notifyUndoRedo();
     }
   }
+
+  /// 撤销/重做之后，把模型里的文本重新灌回输入框（不产生新的改动）。
+  void reloadFromModel() {
+    _commitTimer?.cancel();
+    _suppressEcho = true;
+    _titleCtrl.text = widget.chapter.title;
+    _bodyCtrl.text = widget.chapter.body;
+    _suppressEcho = false;
+    _committedTitle = widget.chapter.title;
+    _committedBody = widget.chapter.body;
+    _notifyStats();
+  }
+
+  /// 把还没提交进撤销栈的改动提交掉（切章、退出、点撤销前调用）。
+  void commitPending() => _commitPending();
 
   void _onTextChanged() {
     if (_suppressEcho) return;
@@ -70,97 +102,39 @@ class BodyOutlinePageState extends State<BodyOutlinePage> {
     // ★ 每敲一个字就写回数据模型：切章、切模式都不会再丢字。
     widget.chapter.title = _titleCtrl.text;
     widget.chapter.body = _bodyCtrl.text;
-    widget.chapter.wordCount = _wordCount;
+    widget.chapter.wordCount = wordCount;
     widget.onEdited?.call();
-
-    if (_suppressSnapshots) {
-      _notifyStats();
-      return;
-    }
-    final now = DateTime.now();
-    if (now.difference(_lastSnapshot).inSeconds >= 3) {
-      _takeSnapshot();
-      _lastSnapshot = now;
-    }
+    _scheduleCommit();
     _notifyStats();
   }
 
-  void _takeSnapshot() {
-    _undoStack.add(_TextSnapshot(_titleCtrl.text, _bodyCtrl.text));
-    if (_undoStack.length > 50) _undoStack.removeAt(0);
-    _redoStack.clear();
-    _notifyUndoRedo();
+  void _scheduleCommit() {
+    _commitTimer?.cancel();
+    _commitTimer = Timer(_commitDelay, _commitPending);
   }
 
-  void undo() {
-    if (!_canUndo) return;
-    _suppressSnapshots = true;
-    _redoStack.add(_TextSnapshot(_titleCtrl.text, _bodyCtrl.text));
-    final snap = _undoStack.removeLast();
-    _applySnapshot(snap);
-    _suppressSnapshots = false;
-    _lastSnapshot = DateTime.now();
-    _notifyStats();
-    _notifyUndoRedo();
-  }
-
-  void redo() {
-    if (!_canRedo) return;
-    _suppressSnapshots = true;
-    _undoStack.add(_TextSnapshot(_titleCtrl.text, _bodyCtrl.text));
-    final snap = _redoStack.removeLast();
-    _applySnapshot(snap);
-    _suppressSnapshots = false;
-    _lastSnapshot = DateTime.now();
-    _notifyStats();
-    _notifyUndoRedo();
-  }
-
-  void _applySnapshot(_TextSnapshot snap) {
-    _suppressEcho = true;
-    _titleCtrl.text = snap.title;
-    _bodyCtrl.text = snap.body;
-    _suppressEcho = false;
-    widget.chapter.title = snap.title;
-    widget.chapter.body = snap.body;
-    widget.chapter.wordCount = _wordCount;
-    widget.onEdited?.call();
+  void _commitPending() {
+    _commitTimer?.cancel();
+    _commitTimer = null;
+    final title = _titleCtrl.text;
+    final body = _bodyCtrl.text;
+    if (title == _committedTitle && body == _committedBody) return;
+    widget.onTextCommitted?.call(_committedTitle, _committedBody, title, body);
+    _committedTitle = title;
+    _committedBody = body;
   }
 
   void _notifyStats() {
+    final count = wordCount;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) widget.onWordCountChanged?.call(_wordCount);
+      if (mounted) widget.onWordCountChanged?.call(count);
     });
-  }
-
-  void _notifyUndoRedo() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) widget.onUndoRedoChanged?.call(_canUndo || _canRedo);
-    });
-  }
-
-  int get _wordCount {
-    final text = _bodyCtrl.text;
-    if (text.isEmpty) return 0;
-    int count = 0;
-    bool inWord = false;
-    for (int i = 0; i < text.length; i++) {
-      final c = text[i];
-      if (c == ' ' || c == '\n' || c == '\t') {
-        if (inWord) { count++; inWord = false; }
-      } else if (c.codeUnitAt(0) > 127) {
-        count++;
-        inWord = false;
-      } else {
-        inWord = true;
-      }
-    }
-    if (inWord) count++;
-    return count;
   }
 
   @override
   void dispose() {
+    // 退出前把最后一段输入提交进撤销栈
+    _commitPending();
     _titleCtrl.removeListener(_onTextChanged);
     _bodyCtrl.removeListener(_onTextChanged);
     _titleCtrl.dispose();
@@ -211,16 +185,4 @@ class BodyOutlinePageState extends State<BodyOutlinePage> {
       ),
     );
   }
-
-  void handleUndo() => undo();
-  void handleRedo() => redo();
-  bool get canUndo => _canUndo;
-  bool get canRedo => _canRedo;
-  int get wordCount => _wordCount;
-}
-
-class _TextSnapshot {
-  final String title;
-  final String body;
-  _TextSnapshot(this.title, this.body);
 }

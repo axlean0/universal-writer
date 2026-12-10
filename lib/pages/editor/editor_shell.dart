@@ -4,6 +4,7 @@ import '../../models/card_filter.dart';
 import '../../models/drama_card_model.dart';
 import '../../models/editor_models.dart';
 import '../../data/card_repository.dart';
+import '../../data/document_commands.dart';
 import '../../data/document_store.dart';
 import '../../data/editor_repository.dart';
 import '../../theme/app_theme.dart';
@@ -99,13 +100,41 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
       readOnly: _c.readOnly,
       onWordCountChanged: (count) => _c.setWordCount(count),
       onEdited: () => DocumentStore.i.markDirty(),
-      onUndoRedoChanged: (v) {
-        _c.setUndoRedo(
-          canUndo: _editorKey.currentState?.canUndo ?? false,
-          canRedo: _editorKey.currentState?.canRedo ?? false,
-        );
+      onTextCommitted: (beforeTitle, beforeBody, afterTitle, afterBody) {
+        DocumentStore.i.pushCommand(TextEditCommand(
+          chapterId: chapter.id,
+          beforeTitle: beforeTitle,
+          beforeBody: beforeBody,
+          afterTitle: afterTitle,
+          afterBody: afterBody,
+        ));
       },
     );
+  }
+
+  // ── 撤销 / 重做 ──
+
+  void _undo() {
+    // 先把还没进栈的输入提交掉，否则刚打的这段撤不掉
+    _editorKey.currentState?.commitPending();
+    if (!DocumentStore.i.undo()) return;
+    _afterHistoryChange();
+  }
+
+  void _redo() {
+    if (!DocumentStore.i.redo()) return;
+    _afterHistoryChange();
+  }
+
+  void _afterHistoryChange() {
+    // 撤销可能改动正文，把模型里的内容灌回输入框
+    _editorKey.currentState?.reloadFromModel();
+    // 结构类撤销可能让当前选中章不再存在
+    final id = _c.activeChapterId;
+    if (id != null && EditorRepository.i.chapterById(id) == null) {
+      _c.selectBook();
+    }
+    setState(() {});
   }
 
   /// 图谱两种模式：给一个明确的「未开发」占位，不再落到大纲页。
@@ -184,7 +213,8 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
 
   void _selectChapter(Chapter c) {
     if (c.id == _c.activeChapterId) return;
-    // 切章前先落盘，保证刚写的字立刻进文件
+    // 切章前先落盘并提交这段输入，保证刚写的字立刻进文件、进撤销栈
+    _editorKey.currentState?.commitPending();
     unawaited(DocumentStore.i.saveNow());
     _c.selectChapter(c.id);
   }
@@ -196,6 +226,7 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _c.addListener(_onControllerChanged);
+    DocumentStore.i.addListener(_onStoreChanged);
 
     if (DocumentStore.i.isOpen) {
       final first =
@@ -203,6 +234,11 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
       if (first != null) _c.activeChapterId = first.id;
     }
     _c.startClock();
+  }
+
+  void _onStoreChanged() {
+    // 撤销栈深度变化、保存完成都会通知，重建一次即可
+    if (mounted) setState(() {});
   }
 
   void _onControllerChanged() {
@@ -228,6 +264,7 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _c.removeListener(_onControllerChanged);
+    DocumentStore.i.removeListener(_onStoreChanged);
     _c.dispose();
     _searchCtrl.dispose();
     // 退出编辑器立即落盘
@@ -294,8 +331,8 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
                         quickViewExpanded: _c.quickViewExpanded,
                         wordCount: _c.wordCount,
                         elapsedSeconds: _c.elapsedSeconds,
-                        canUndo: _c.canUndo,
-                        canRedo: _c.canRedo,
+                        canUndo: DocumentStore.i.canUndo,
+                        canRedo: DocumentStore.i.canRedo,
                         editorMode: _c.editorMode,
                         tabIndex: _c.mode.tabIndex,
                         outlineContent: _outlineContent,
@@ -310,8 +347,8 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
                             setState(() => _cardManageMode = !_cardManageMode),
                         onSelectBookOutline: _c.selectBook,
                         onTabChanged: _c.setTab,
-                        onUndo: () => _editorKey.currentState?.handleUndo(),
-                        onRedo: () => _editorKey.currentState?.handleRedo(),
+                        onUndo: _undo,
+                        onRedo: _redo,
                         onToggleReadOnly: _c.toggleReadOnly,
                         onToggleFullscreen: () {},
                         onToggleFocus: _c.enterFocus,

@@ -13,6 +13,7 @@ import 'package:flutter/foundation.dart';
 import '../models/card_model.dart';
 import '../models/drama_card_model.dart';
 import '../models/editor_models.dart';
+import 'command_stack.dart';
 import 'demo_seed.dart';
 import 'id_gen.dart';
 import 'project_storage.dart';
@@ -38,6 +39,9 @@ class DocumentStore extends ChangeNotifier {
 
   /// 本作品的 ID 生成器（卷 / 章 / 卡片）。
   final IdGenerator ids = IdGenerator();
+
+  /// 文档级撤销/重做栈（覆盖正文文本与卷章结构）。
+  final CommandStack commands = CommandStack();
 
   // ── 状态查询 ──
 
@@ -157,6 +161,7 @@ class DocumentStore extends ChangeNotifier {
     _dirty = false;
     _lastError = null;
     ids.reset();
+    commands.clear(); // 换作品不能沿用上一部的撤销历史
   }
 
   // ── 保存 ──
@@ -211,6 +216,38 @@ class DocumentStore extends ChangeNotifier {
         unawaited(saveNow());
       }
     }
+  }
+
+  // ── 撤销 / 重做 ──
+
+  bool get canUndo => commands.canUndo;
+  bool get canRedo => commands.canRedo;
+
+  /// 记录一条已发生的改动（数据已改好，命令只负责如何反做）。
+  void pushCommand(DocumentCommand command) {
+    commands.push(command);
+    markDirty();
+    notifyListeners();
+  }
+
+  /// 撤销一步。返回是否有东西被撤销。
+  bool undo() {
+    final book = _book;
+    if (book == null || !commands.canUndo) return false;
+    commands.undo(book);
+    markDirty();
+    notifyListeners();
+    return true;
+  }
+
+  /// 重做一步。
+  bool redo() {
+    final book = _book;
+    if (book == null || !commands.canRedo) return false;
+    commands.redo(book);
+    markDirty();
+    notifyListeners();
+    return true;
   }
 
   // ── 卡片 ──
