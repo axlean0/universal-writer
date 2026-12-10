@@ -1,11 +1,20 @@
 import 'package:flutter/material.dart';
+import '../../models/card_filter.dart';
 import '../../models/drama_card_model.dart';
 import '../../data/card_repository.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/editor/card_create_dialog.dart';
 
 class DramaCardPage extends StatefulWidget {
-  const DramaCardPage({super.key});
+  /// 当前筛选条件。由编辑器状态统一持有，右侧「卡片统计」点击也改它。
+  final CardFilter filter;
+  final ValueChanged<CardFilter>? onFilterChanged;
+
+  const DramaCardPage({
+    super.key,
+    this.filter = CardFilter.all,
+    this.onFilterChanged,
+  });
 
   @override
   State<DramaCardPage> createState() => _DramaCardPageState();
@@ -16,7 +25,6 @@ class _DramaCardPageState extends State<DramaCardPage> {
   bool _manageMode = false;
   final Set<String> _selectedIds = {};
   int _viewMode = 1; // 0=list, 1=medium(default), 2=compact
-  CardType? _filterType;
 
   void _toggleManage() => setState(() { _manageMode = !_manageMode; _selectedIds.clear(); });
   void _toggleSelect(String id) => setState(() {
@@ -27,17 +35,10 @@ class _DramaCardPageState extends State<DramaCardPage> {
     _repo.markDirty(); // 收藏状态要落盘
   });
 
-  List<DramaCard> get _filteredCards {
-    var list = _repo.all;
-    if (_filterType != null) list = list.where((c) => c.type == _filterType).toList();
-    return list;
-  }
+  List<DramaCard> get _filteredCards =>
+      _repo.all.where(widget.filter.matches).toList();
 
-  String get _filterLabel {
-    if (_filterType != null) return _filterType!.label;
-    // Show first volume name as default context
-    return '全部卡片';
-  }
+  String get _filterLabel => widget.filter.label;
 
   void _showCreateDialog() {
     showDialog(context: context, builder: (_) => CardCreateDialog(
@@ -63,10 +64,10 @@ class _DramaCardPageState extends State<DramaCardPage> {
             decoration: BoxDecoration(color: AppColors.surfaceContainerHigh, borderRadius: BorderRadius.circular(999)),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               Text(_filterLabel, style: const TextStyle(fontSize: 12, color: AppColors.onSurfaceVariant)),
-              if (_filterType != null) ...[
+              if (!widget.filter.isAll) ...[
                 const SizedBox(width: 8),
                 GestureDetector(
-                  onTap: () => setState(() => _filterType = null),
+                  onTap: () => widget.onFilterChanged?.call(CardFilter.all),
                   child: const Icon(Icons.close, size: 14, color: AppColors.outline),
                 ),
               ],

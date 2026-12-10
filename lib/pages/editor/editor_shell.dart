@@ -1,9 +1,13 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../models/card_filter.dart';
+import '../../models/drama_card_model.dart';
 import '../../models/editor_models.dart';
+import '../../data/card_repository.dart';
 import '../../data/document_store.dart';
 import '../../data/editor_repository.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/editor/card_create_dialog.dart';
 import '../../widgets/editor/chapter_tree.dart';
 import '../../widgets/editor/editor_top_bar.dart';
 import '../../widgets/editor/editor_right_panel.dart';
@@ -26,6 +30,31 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
   final _searchCtrl = TextEditingController();
   List<Chapter> _searchResults = [];
 
+  /// 卡片筛选条件：正文-卡片的「筛选」与剧作-卡片的「卡片统计」共用一份。
+  CardFilter _cardFilter = CardFilter.all;
+
+  /// 右侧面板卡片区展示的卡片。
+  /// 正文模式只看当前章关联的卡；剧作模式是中侧卡片管理区，右侧只做统计，这里给全集。
+  List<DramaCard> get _panelCards {
+    var list = CardRepository.i.all;
+    if (_c.mode.isBody) {
+      final chapterId = _c.activeChapterId;
+      if (chapterId != null) {
+        list = list.where((c) => c.associatedChapterIds.contains(chapterId)).toList();
+      }
+    }
+    return list.where(_cardFilter.matches).toList();
+  }
+
+  void _createCard() {
+    showDialog(context: context, builder: (_) => CardCreateDialog(
+      onCreate: (card) {
+        CardRepository.i.add(card);
+        setState(() {});
+      },
+    ));
+  }
+
   // ── 中侧工作区：按显式模式枚举渲染 ──
 
   Widget _buildCenterEditor() {
@@ -44,7 +73,10 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
           readOnly: _c.readOnly,
         );
       case EditorPaneMode.dramaCard:
-        return const DramaCardPage();
+        return DramaCardPage(
+          filter: _cardFilter,
+          onFilterChanged: (f) => setState(() => _cardFilter = f),
+        );
     }
   }
 
@@ -259,6 +291,11 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
                         tabIndex: _c.mode.tabIndex,
                         outlineContent: _outlineContent,
                         outlineFilterLabels: _outlineFilterLabels,
+                        cards: _panelCards,
+                        allCards: CardRepository.i.all,
+                        cardFilter: _cardFilter,
+                        onCardFilterChanged: (f) => setState(() => _cardFilter = f),
+                        onCreateCard: _createCard,
                         onSelectBookOutline: _c.selectBook,
                         onTabChanged: _c.setTab,
                         onUndo: () => _editorKey.currentState?.handleUndo(),
