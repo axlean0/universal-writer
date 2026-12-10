@@ -8,12 +8,16 @@ class BodyOutlinePage extends StatefulWidget {
   final ValueChanged<int>? onWordCountChanged;
   final ValueChanged<bool>? onUndoRedoChanged;
 
+  /// 内容有实际改动时回调，父级据此调度落盘。
+  final VoidCallback? onEdited;
+
   const BodyOutlinePage({
     super.key,
     required this.chapter,
     this.readOnly = false,
     this.onWordCountChanged,
     this.onUndoRedoChanged,
+    this.onEdited,
   });
 
   @override
@@ -29,6 +33,9 @@ class BodyOutlinePageState extends State<BodyOutlinePage> {
   DateTime _lastSnapshot = DateTime.now();
   bool _suppressSnapshots = false;
 
+  /// 程序化改文本（切章、撤销重做）时置位，避免把「回填」当成用户输入。
+  bool _suppressEcho = false;
+
   bool get _canUndo => _undoStack.isNotEmpty;
   bool get _canRedo => _redoStack.isNotEmpty;
 
@@ -37,6 +44,7 @@ class BodyOutlinePageState extends State<BodyOutlinePage> {
     super.initState();
     _titleCtrl = TextEditingController(text: widget.chapter.title);
     _bodyCtrl = TextEditingController(text: widget.chapter.body);
+    _titleCtrl.addListener(_onTextChanged);
     _bodyCtrl.addListener(_onTextChanged);
     _notifyStats();
   }
@@ -45,8 +53,10 @@ class BodyOutlinePageState extends State<BodyOutlinePage> {
   void didUpdateWidget(BodyOutlinePage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.chapter.id != widget.chapter.id) {
+      _suppressEcho = true;
       _titleCtrl.text = widget.chapter.title;
       _bodyCtrl.text = widget.chapter.body;
+      _suppressEcho = false;
       _undoStack.clear();
       _redoStack.clear();
       _notifyStats();
@@ -55,7 +65,18 @@ class BodyOutlinePageState extends State<BodyOutlinePage> {
   }
 
   void _onTextChanged() {
-    if (_suppressSnapshots) return;
+    if (_suppressEcho) return;
+
+    // ★ 每敲一个字就写回数据模型：切章、切模式都不会再丢字。
+    widget.chapter.title = _titleCtrl.text;
+    widget.chapter.body = _bodyCtrl.text;
+    widget.chapter.wordCount = _wordCount;
+    widget.onEdited?.call();
+
+    if (_suppressSnapshots) {
+      _notifyStats();
+      return;
+    }
     final now = DateTime.now();
     if (now.difference(_lastSnapshot).inSeconds >= 3) {
       _takeSnapshot();
@@ -96,10 +117,14 @@ class BodyOutlinePageState extends State<BodyOutlinePage> {
   }
 
   void _applySnapshot(_TextSnapshot snap) {
+    _suppressEcho = true;
     _titleCtrl.text = snap.title;
     _bodyCtrl.text = snap.body;
+    _suppressEcho = false;
     widget.chapter.title = snap.title;
     widget.chapter.body = snap.body;
+    widget.chapter.wordCount = _wordCount;
+    widget.onEdited?.call();
   }
 
   void _notifyStats() {
@@ -137,6 +162,7 @@ class BodyOutlinePageState extends State<BodyOutlinePage> {
   @override
   void dispose() {
     _titleCtrl.removeListener(_onTextChanged);
+    _bodyCtrl.removeListener(_onTextChanged);
     _titleCtrl.dispose();
     _bodyCtrl.dispose();
     super.dispose();

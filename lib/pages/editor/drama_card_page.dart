@@ -18,17 +18,14 @@ class _DramaCardPageState extends State<DramaCardPage> {
   int _viewMode = 1; // 0=list, 1=medium(default), 2=compact
   CardType? _filterType;
 
-  @override
-  void initState() {
-    super.initState();
-    _repo.initMock();
-  }
-
   void _toggleManage() => setState(() { _manageMode = !_manageMode; _selectedIds.clear(); });
   void _toggleSelect(String id) => setState(() {
     if (_selectedIds.contains(id)) { _selectedIds.remove(id); } else { _selectedIds.add(id); }
   });
-  void _toggleStar(DramaCard card) => setState(() => card.isStarred = !card.isStarred);
+  void _toggleStar(DramaCard card) => setState(() {
+    card.isStarred = !card.isStarred;
+    _repo.markDirty(); // 收藏状态要落盘
+  });
 
   List<DramaCard> get _filteredCards {
     var list = _repo.all;

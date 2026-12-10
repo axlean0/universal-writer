@@ -135,7 +135,8 @@ class _CardCreateDialogState extends State<CardCreateDialog> {
                   if (_formKey.currentState!.validate()) {
                     final assoc = _assocCtrl.text.split(RegExp(r'[,，]')).map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
                     final card = DramaCard(
-                      id: DateTime.now().millisecondsSinceEpoch.toString(),
+                      // ID 交给 DocumentStore 统一生成（card_<序号>），不再用时间戳
+                      id: '',
                       title: _nameCtrl.text.trim(),
                       description: _descCtrl.text.trim(),
                       type: _type,

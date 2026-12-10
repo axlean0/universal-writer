@@ -73,10 +73,18 @@ class _ChapterTreeState extends State<ChapterTree> {
       if (v == null || !mounted) return;
       final book = EditorRepository.i.current;
       final isVol = v == 'volume';
+
+      // 一个卷都没有时先建默认卷，否则下面取不到目标卷会抛异常。
+      // （「新建章要进当前展开的卷」这个归属问题属于 P1，这里只堵崩溃。）
+      if (!isVol && book.volumes.isEmpty) {
+        EditorRepository.i.addVolume('第一卷');
+        _expandedVolumeIds.add(book.volumes.first.id);
+      }
+
       final nextNum = isVol
           ? book.volumes.length + 1
           : book.volumes.firstWhere((x) => _expandedVolumeIds.contains(x.id),
-              orElse: () => book.volumes.isNotEmpty ? book.volumes.first : book.volumes.last)
+              orElse: () => book.volumes.first)
               .chapters.length + 1;
       final numStr = '第${_toCn(nextNum)}${isVol ? '卷' : '章'}';
 

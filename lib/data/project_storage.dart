@@ -1,141 +1,210 @@
 // 作品持久化层：负责「作品.json（骨架）/ 正文.json / 剧作.json / 卡片.json」的读写。
 // 设计依据：《编辑器数据结构补充说明》——卷章属于公共结构，正文与剧作只引用结构、各自存内容。
-import 'dart:async';
+//
+// 目录约定（交接文档 5.1 + 作者决定：目录名用作品 ID，不用作品名）：
+//   <文档目录>/UniversalWriter/作品/<bookId>/
+//
+// 每个 ProjectStorage 实例绑定一个作品目录。没有可变全局状态，
+// 因此同一进程里先后打开多部作品不会把文件写串目录。
 import 'dart:convert';
 
-import '../models/drama_card_model.dart';
+import '../models/card_model.dart';
 import '../models/editor_models.dart';
+import 'id_gen.dart';
 import 'io_adapter.dart';
 
 class ProjectStorage {
-  ProjectStorage._();
-  static final i = ProjectStorage._();
+  ProjectStorage(this.bookDir);
 
-  // 四个子文件名
-  static const _fileSkeleton = '作品.json';
-  static const _fileBody = '正文.json';
-  static const _fileDrama = '剧作.json';
-  static const _fileCards = '卡片.json';
+  /// 本作品的数据目录（绝对路径）。
+  final String bookDir;
 
-  /// 当前作品目录（首次保存时确定）
-  String? _bookDir;
-  String? get bookDir => _bookDir;
+  static const fileSkeleton = '作品.json';
+  static const fileBody = '正文.json';
+  static const fileDrama = '剧作.json';
+  static const fileCards = '卡片.json';
 
-  Timer? _saveTimer;
+  /// 回收站目录名（作品级）。
+  static const trashDirName = '_回收站';
 
-  // ── 路径工具 ──
+  /// 作品.json 里的书架元数据。不属于第 5 章的硬性结构，
+  /// 是为书架摘要保留的附加字段；缺失时一律用默认值兜底。
+  String description = '';
+  String group = '未分类';
+  String kind = 'book';
+  DateTime? createdAt;
 
-  /// 作品名转安全目录名（去掉 Windows 不允许的字符）
-  static String safeDirName(String title) {
-    var name = title
-        .replaceAll(RegExp(r'[\\/:*?"<>|]'), ' ')
-        .replaceAll(RegExp(r'\s+'), ' ')
-        .trim();
-    if (name.isEmpty) name = '未命名作品';
-    if (name.length > 40) name = name.substring(0, 40);
-    return name;
-  }
+  // ── 路径 ──
 
-  Future<String> _booksRoot() async {
+  static Future<String> booksRoot() async {
     final base = await resolveWorkspaceRoot();
-    return '$base${_sepFor(base)}作品';
+    return joinPath(base, '作品');
   }
 
-  /// 根据根路径推断分隔符（Windows 为反斜杠，其余为正斜杠）
-  String _sepFor(String path) => path.contains(r'\') ? r'\' : '/';
+  static Future<String> trashRoot() async => joinPath(await booksRoot(), trashDirName);
 
-  String _sep() => _sepFor(_bookDir ?? '');
+  /// 作品 ID 直接做目录名（已避开改名、重名、Windows 非法字符三类问题）。
+  static Future<ProjectStorage> forBook(String bookId) async {
+    final root = await booksRoot();
+    return ProjectStorage(joinPath(root, bookId));
+  }
+
+  String _path(String name) => joinPath(bookDir, name);
+
+  /// 下一个作品 ID：扫描作品目录与回收站，取已有最大序号 + 1。
+  static Future<String> nextBookId() async {
+    var max = 0;
+    for (final root in [await booksRoot(), await trashRoot()]) {
+      for (final name in await listSubDirectories(root)) {
+        final seq = IdGenerator.seqOf(name);
+        if (seq > max) max = seq;
+      }
+    }
+    return IdGenerator.bookId(max + 1);
+  }
 
   // ── 读取 ──
 
-  /// 读取指定作品；找不到返回 null（由调用方决定是否用内置示例初始化）
-  Future<EditorBook?> loadBook(String bookId) async {
-    final root = await _booksRoot();
-    final sep = _sepFor(root);
-    final names = await listSubDirectories(root);
-    for (final name in names) {
-      final dir = '$root$sep$name';
-      final raw = await readTextFile('$dir$sep$_fileSkeleton');
-      if (raw == null || raw.trim().isEmpty) continue;
-      Map<String, dynamic> json;
-      try {
-        json = jsonDecode(raw) as Map<String, dynamic>;
-      } catch (_) {
-        continue; // 坏文件跳过，不影响其它作品
-      }
-      if (json['id'] != bookId) continue;
+  /// 读取本作品；不存在或骨架损坏返回 null（由调用方决定如何初始化）。
+  Future<EditorBook?> load() async {
+    final raw = await readTextFile(_path(fileSkeleton));
+    if (raw == null || raw.trim().isEmpty) return null;
 
-      final book = _bookFromSkeleton(json);
-      _bookDir = dir;
-      await _applyBody(book, dir);
-      await _applyDrama(book, dir);
-      return book;
+    Map<String, dynamic> json;
+    try {
+      json = jsonDecode(raw) as Map<String, dynamic>;
+    } catch (_) {
+      return null; // 骨架坏了，当作没有这个作品，不阻塞其它作品
     }
-    return null;
+
+    description = json['description'] as String? ?? '';
+    group = json['group'] as String? ?? '未分类';
+    kind = json['kind'] as String? ?? 'book';
+    createdAt = DateTime.tryParse(json['createdAt'] as String? ?? '');
+
+    final book = _bookFromSkeleton(json);
+    await _applyBody(book);
+    await _applyDrama(book);
+    return book;
   }
 
-  Future<List<DramaCard>?> loadCards() async {
-    final dir = _bookDir;
-    if (dir == null) return null;
-    final sep = _sepFor(dir);
-    final raw = await readTextFile('$dir$sep$_fileCards');
+  /// 读取卡片库；文件不存在返回 null。
+  Future<List<Card>?> loadCards() async {
+    final raw = await readTextFile(_path(fileCards));
     if (raw == null || raw.trim().isEmpty) return null;
+
     try {
       final json = jsonDecode(raw) as Map<String, dynamic>;
-      final list = (json['cards'] as List?) ?? const [];
-      return list
-          .map((e) => _cardFromJson(e as Map<String, dynamic>))
-          .toList();
+      final list = json['cards'];
+      if (list is! List) return <Card>[];
+      final cards = <Card>[];
+      for (final item in list) {
+        if (item is Map<String, dynamic>) {
+          final card = Card.fromJson(item);
+          if (card.id.isNotEmpty) cards.add(card);
+        }
+      }
+      return cards;
     } catch (_) {
-      return null;
+      return null; // 卡片库坏了只影响卡片，正文照常打开
+    }
+  }
+
+  EditorBook _bookFromSkeleton(Map<String, dynamic> json) {
+    final volumes = <Volume>[];
+    for (final v in (json['volumes'] as List? ?? const [])) {
+      if (v is! Map<String, dynamic>) continue;
+      final chapters = <Chapter>[];
+      for (final c in (v['chapters'] as List? ?? const [])) {
+        if (c is! Map<String, dynamic>) continue;
+        chapters.add(Chapter(
+          id: c['id'] as String? ?? '',
+          title: c['title'] as String? ?? '',
+          order: (c['order'] as num?)?.toInt() ?? chapters.length,
+        ));
+      }
+      volumes.add(Volume(
+        id: v['id'] as String? ?? '',
+        title: v['title'] as String? ?? '',
+        order: (v['order'] as num?)?.toInt() ?? volumes.length,
+        chapters: chapters,
+      ));
+    }
+    return EditorBook(
+      id: json['id'] as String? ?? '',
+      title: json['title'] as String? ?? '未命名作品',
+      volumes: volumes,
+    );
+  }
+
+  Future<void> _applyBody(EditorBook book) async {
+    final raw = await readTextFile(_path(fileBody));
+    if (raw == null || raw.trim().isEmpty) return;
+    try {
+      final json = jsonDecode(raw) as Map<String, dynamic>;
+      final chapters = json['chapters'];
+      if (chapters is! Map) return;
+      for (final v in book.volumes) {
+        for (final c in v.chapters) {
+          final entry = chapters[c.id];
+          if (entry is Map) {
+            c.body = entry['text'] as String? ?? '';
+            c.wordCount = (entry['wordCount'] as num?)?.toInt() ?? 0;
+          }
+        }
+      }
+    } catch (_) {
+      // 正文文件损坏时保留空内容，避免整个作品打不开
+    }
+  }
+
+  Future<void> _applyDrama(EditorBook book) async {
+    final raw = await readTextFile(_path(fileDrama));
+    if (raw == null || raw.trim().isEmpty) return;
+    try {
+      final json = jsonDecode(raw) as Map<String, dynamic>;
+      book.dramaOutline = json['bookOutline'] as String? ?? '';
+      final vol = json['volumeOutlines'];
+      final ch = json['chapterOutlines'];
+      for (final v in book.volumes) {
+        v.dramaOutline = (vol is Map ? vol[v.id] as String? : null) ?? '';
+        for (final c in v.chapters) {
+          c.dramaOutline = (ch is Map ? ch[c.id] as String? : null) ?? '';
+        }
+      }
+    } catch (_) {
+      // 剧作文件损坏时保留空内容
     }
   }
 
   // ── 写入 ──
 
-  /// 防抖保存：连续编辑时只在停止输入 1.2 秒后落盘
-  void scheduleSave(EditorBook book, List<DramaCard> cards) {
-    _saveTimer?.cancel();
-    _saveTimer = Timer(const Duration(milliseconds: 1200), () {
-      saveNow(book, cards);
-    });
-  }
+  /// 立即落盘：四个文件全部原子写入。任何一个失败都会抛出，由调用方如实提示。
+  Future<void> save(EditorBook book, List<Card> cards) async {
+    await ensureDirectory(bookDir);
 
-  /// 立即保存（切章、退出编辑器等场景调用）
-  Future<void> saveNow(EditorBook book, List<DramaCard> cards) async {
-    _saveTimer?.cancel();
-    final root = await _booksRoot();
-    final sep = _sepFor(root);
-    _bookDir ??= '$root$sep${safeDirName(book.title)}';
-    final dir = _bookDir!;
-    await ensureDirectory(dir);
-
+    await writeTextFile(_path(fileSkeleton), _pretty(_skeletonToJson(book)));
+    await writeTextFile(_path(fileBody), _pretty(_bodyToJson(book)));
+    await writeTextFile(_path(fileDrama), _pretty(_dramaToJson(book)));
     await writeTextFile(
-      '$dir$sep$_fileSkeleton',
-      _pretty(_skeletonToJson(book)),
-    );
-    await writeTextFile('$dir$sep$_fileBody', _pretty(_bodyToJson(book)));
-    await writeTextFile('$dir$sep$_fileDrama', _pretty(_dramaToJson(book)));
-    await writeTextFile(
-      '$dir$sep$_fileCards',
-      _pretty({'version': 1, 'cards': cards.map(_cardToJson).toList()}),
+      _path(fileCards),
+      _pretty({
+        'version': 2,
+        'cards': cards.map((c) => c.toJson()).toList(),
+      }),
     );
   }
 
-  Future<void> flush(EditorBook book, List<DramaCard> cards) async {
-    if (_bookDir == null) return; // 从未落过盘则无须补写
-    await saveNow(book, cards);
-  }
-
-  String _pretty(Object json) =>
-      const JsonEncoder.withIndent('  ').convert(json);
-
-  // ── 骨架序列化（公共结构：id / 名称 / 顺序 / 所属卷）──
+  String _pretty(Object json) => const JsonEncoder.withIndent('  ').convert(json);
 
   Map<String, dynamic> _skeletonToJson(EditorBook book) => {
         'version': 1,
         'id': book.id,
         'title': book.title,
+        if (description.isNotEmpty) 'description': description,
+        'group': group,
+        'kind': kind,
+        'createdAt': (createdAt ?? DateTime.now()).toIso8601String(),
         'updatedAt': DateTime.now().toIso8601String(),
         'volumes': book.volumes
             .map((v) => {
@@ -153,35 +222,6 @@ class ProjectStorage {
             .toList(),
       };
 
-  EditorBook _bookFromSkeleton(Map<String, dynamic> json) {
-    final volumes = <Volume>[];
-    for (final v in (json['volumes'] as List? ?? const [])) {
-      final vm = v as Map<String, dynamic>;
-      final chapters = <Chapter>[];
-      for (final c in (vm['chapters'] as List? ?? const [])) {
-        final cm = c as Map<String, dynamic>;
-        chapters.add(Chapter(
-          id: cm['id'] as String,
-          title: cm['title'] as String? ?? '',
-          order: (cm['order'] as num?)?.toInt() ?? chapters.length,
-        ));
-      }
-      volumes.add(Volume(
-        id: vm['id'] as String,
-        title: vm['title'] as String? ?? '',
-        order: (vm['order'] as num?)?.toInt() ?? volumes.length,
-        chapters: chapters,
-      ));
-    }
-    return EditorBook(
-      id: json['id'] as String,
-      title: json['title'] as String? ?? '未命名作品',
-      volumes: volumes,
-    );
-  }
-
-  // ── 正文序列化（内容 + 字数）──
-
   Map<String, dynamic> _bodyToJson(EditorBook book) {
     final map = <String, dynamic>{};
     for (final v in book.volumes) {
@@ -191,28 +231,6 @@ class ProjectStorage {
     }
     return {'version': 1, 'chapters': map};
   }
-
-  Future<void> _applyBody(EditorBook book, String dir) async {
-    final raw = await readTextFile('$dir${_sep()}$_fileBody');
-    if (raw == null || raw.trim().isEmpty) return;
-    try {
-      final json = jsonDecode(raw) as Map<String, dynamic>;
-      final chapters = (json['chapters'] as Map?) ?? const {};
-      for (final v in book.volumes) {
-        for (final c in v.chapters) {
-          final entry = chapters[c.id];
-          if (entry is Map) {
-            c.body = entry['text'] as String? ?? '';
-            c.wordCount = (entry['wordCount'] as num?)?.toInt() ?? 0;
-          }
-        }
-      }
-    } catch (_) {
-      // 正文文件损坏时保留空内容，避免整个作品打不开
-    }
-  }
-
-  // ── 剧作序列化（总纲 / 卷纲 / 章纲）──
 
   Map<String, dynamic> _dramaToJson(EditorBook book) {
     final volumeOutlines = <String, dynamic>{};
@@ -230,59 +248,4 @@ class ProjectStorage {
       'chapterOutlines': chapterOutlines,
     };
   }
-
-  Future<void> _applyDrama(EditorBook book, String dir) async {
-    final raw = await readTextFile('$dir${_sep()}$_fileDrama');
-    if (raw == null || raw.trim().isEmpty) return;
-    try {
-      final json = jsonDecode(raw) as Map<String, dynamic>;
-      book.dramaOutline = json['bookOutline'] as String? ?? '';
-      final vol = (json['volumeOutlines'] as Map?) ?? const {};
-      final ch = (json['chapterOutlines'] as Map?) ?? const {};
-      for (final v in book.volumes) {
-        v.dramaOutline = vol[v.id] as String? ?? '';
-        for (final c in v.chapters) {
-          c.dramaOutline = ch[c.id] as String? ?? '';
-        }
-      }
-    } catch (_) {
-      // 剧作文件损坏时保留空内容
-    }
-  }
-
-  // ── 卡片序列化 ──
-
-  Map<String, dynamic> _cardToJson(DramaCard c) => {
-        'id': c.id,
-        'title': c.title,
-        'description': c.description,
-        'type': c.type.name,
-        'tags': c.tags,
-        'isStarred': c.isStarred,
-        'associatedChapters': c.associatedChapters,
-        'associatedChapterIds': c.associatedChapterIds,
-        'volumeId': c.volumeId,
-      };
-
-  DramaCard _cardFromJson(Map<String, dynamic> json) => DramaCard(
-        id: json['id'] as String,
-        title: json['title'] as String? ?? '',
-        description: json['description'] as String? ?? '',
-        type: CardType.values.firstWhere(
-          (t) => t.name == json['type'],
-          orElse: () => CardType.custom,
-        ),
-        tags: ((json['tags'] as List?) ?? const [])
-            .map((e) => e as String)
-            .toList(),
-        isStarred: json['isStarred'] as bool? ?? false,
-        associatedChapters: ((json['associatedChapters'] as List?) ?? const [])
-            .map((e) => e as String)
-            .toList(),
-        associatedChapterIds:
-            ((json['associatedChapterIds'] as List?) ?? const [])
-                .map((e) => e as String)
-                .toList(),
-        volumeId: json['volumeId'] as String?,
-      );
 }

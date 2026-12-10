@@ -1,6 +1,9 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../models/book.dart';
+import '../data/document_store.dart';
+import '../data/demo_seed.dart';
 import '../widgets/sidebar.dart';
 import '../widgets/top_bar.dart';
 import '../widgets/book_card.dart';
@@ -58,29 +61,33 @@ class _BookshelfPageState extends State<BookshelfPage> {
   void initState() {
     super.initState();
     _addSampleData();
+    _seedFuture = DemoSeed.seedIfFirstRun();
   }
+
+  /// 首次启动的示例作品落盘（打开作品前先等它完成，避免两边同时写同一部作品）。
+  Future<void>? _seedFuture;
 
   void _addSampleData() {
     final now = DateTime.now();
     _books = [
-      Book(id: '1', title: '创作一号', description: '一部关于冒险与成长的长篇小说', wordCount: 12450,
+      Book(id: 'book_001', title: '创作一号', description: '一部关于冒险与成长的长篇小说', wordCount: 12450,
           group: '长篇小说', createdAt: now.subtract(const Duration(days: 30)),
           lastEditedAt: now.subtract(const Duration(hours: 2))),
-      Book(id: '2', title: '诗集草稿', description: '记录日常灵感的诗歌集', wordCount: 4200,
+      Book(id: 'book_002', title: '诗集草稿', description: '记录日常灵感的诗歌集', wordCount: 4200,
           type: BookType.article, group: '灵感随笔',
           createdAt: now.subtract(const Duration(days: 14)), lastEditedAt: now.subtract(const Duration(days: 1))),
-      Book(id: '3', title: '书籍(3)', description: '三部曲的第三部，史诗奇幻', wordCount: 8900,
+      Book(id: 'book_003', title: '书籍(3)', description: '三部曲的第三部，史诗奇幻', wordCount: 8900,
           group: '长篇小说', createdAt: now.subtract(const Duration(days: 45)),
           lastEditedAt: now.subtract(const Duration(days: 3))),
-      Book(id: '4', title: '随笔集', description: '关于生活与思考的随笔', wordCount: 3200,
+      Book(id: 'book_004', title: '随笔集', description: '关于生活与思考的随笔', wordCount: 3200,
           type: BookType.article, group: '短篇集',
           createdAt: now.subtract(const Duration(days: 7)), lastEditedAt: now.subtract(const Duration(days: 5))),
-      Book(id: '5', title: '森林的呼唤', description: '第一章：在那片被迷雾笼罩的森林深处...', wordCount: 15670,
+      Book(id: 'book_005', title: '森林的呼唤', description: '第一章：在那片被迷雾笼罩的森林深处...', wordCount: 15670,
           group: '长篇小说', createdAt: now.subtract(const Duration(days: 60)),
           lastEditedAt: now.subtract(const Duration(hours: 5))),
     ];
     _trashedBooks = [
-      Book(id: 't1', title: '被废弃的大纲 V2', wordCount: 800, group: '灵感随笔',
+      Book(id: 'book_006', title: '被废弃的大纲 V2', wordCount: 800, group: '灵感随笔',
           createdAt: now.subtract(const Duration(days: 10)),
           lastEditedAt: now.subtract(const Duration(days: 5)), deletedAt: now.subtract(const Duration(days: 3))),
     ];
@@ -108,10 +115,22 @@ class _BookshelfPageState extends State<BookshelfPage> {
   void _showBookDetail(Book book) {
     showDialog(context: context, builder: (_) => _BookDetailDialog(book: book, onDelete: () => _deleteBook(book)));
   }
-  void _openBook(Book book) {
-    Navigator.of(context).push(
+  Future<void> _openBook(Book book) async {
+    // 等首次示例落盘完成，再打开作品，避免两边同时写同一部作品
+    await _seedFuture;
+    await DocumentStore.i.openBook(book.id, fallbackTitle: book.title);
+    if (!mounted) return;
+
+    final err = DocumentStore.i.lastError;
+    if (err != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
+    }
+
+    await Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => EditorShell(bookId: book.id)),
     );
+    // 从编辑器返回后刷新书架（字数、上次编辑时间）
+    if (mounted) setState(() {});
   }
 
   @override

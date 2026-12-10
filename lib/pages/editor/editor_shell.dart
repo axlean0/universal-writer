@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../models/editor_models.dart';
+import '../../data/document_store.dart';
 import '../../data/editor_repository.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/editor/chapter_tree.dart';
@@ -18,7 +19,7 @@ class EditorShell extends StatefulWidget {
   State<EditorShell> createState() => _EditorShellState();
 }
 
-class _EditorShellState extends State<EditorShell> {
+class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
   bool _topVisible = true;
   bool _leftVisible = true;
   bool _rightVisible = true;
@@ -29,9 +30,10 @@ class _EditorShellState extends State<EditorShell> {
 
   String? _activeChapterId;
   String? _activeVolumeId; // for drama mode — volume selection independent of chapter
-  Chapter? get _activeChapter => EditorRepository.i.chapterById(_activeChapterId ?? '');
+  Chapter? get _activeChapter =>
+      EditorRepository.i.chapterById(_activeChapterId ?? '');
   Volume? get _activeVolume {
-    if (_activeVolumeId != null) return EditorRepository.i.current.volumes.firstWhere((v) => v.id == _activeVolumeId);
+    if (_activeVolumeId != null) return EditorRepository.i.volumeById(_activeVolumeId!);
     if (_activeChapter != null) {
       for (final v in EditorRepository.i.current.volumes) {
         if (v.chapters.any((c) => c.id == _activeChapterId)) return v;
@@ -40,15 +42,27 @@ class _EditorShellState extends State<EditorShell> {
     return null;
   }
 
-  void _selectChapter(Chapter c) => setState(() {
-    _activeChapterId = c.id; _activeVolumeId = null;
-  });
+  void _selectChapter(Chapter c) {
+    if (c.id == _activeChapterId) {
+      setState(() {}); // 同章重复点击不必落盘
+      return;
+    }
+    // 切章前先落盘，保证刚写的字立刻进文件
+    unawaited(DocumentStore.i.saveNow());
+    setState(() {
+      _activeChapterId = c.id;
+      _activeVolumeId = null;
+    });
+  }
+
   void _selectVolume(Volume v) => setState(() {
-    _activeVolumeId = v.id; _activeChapterId = null;
-  });
+        _activeVolumeId = v.id;
+        _activeChapterId = null;
+      });
   void _selectBook() => setState(() {
-    _activeChapterId = null; _activeVolumeId = null;
-  });
+        _activeChapterId = null;
+        _activeVolumeId = null;
+      });
 
   Widget _buildCenterEditor() {
     // 剧作 + 卡片 tab → card manager
@@ -63,6 +77,7 @@ class _EditorShellState extends State<EditorShell> {
           chapter: _activeChapter!,
           readOnly: _readOnly,
           onWordCountChanged: (c) => setState(() => _wordCount = c),
+          onEdited: () => DocumentStore.i.markDirty(),
           onUndoRedoChanged: (v) => setState(() {
             _canUndo = _editorKey.currentState?.canUndo ?? false;
             _canRedo = _editorKey.currentState?.canRedo ?? false;
@@ -133,19 +148,47 @@ class _EditorShellState extends State<EditorShell> {
   @override
   void initState() {
     super.initState();
-    EditorRepository.i.load(widget.bookId);
-    final first = EditorRepository.i.current.volumes.firstOrNull?.chapters.firstOrNull;
-    if (first != null) _activeChapterId = first.id;
+    WidgetsBinding.instance.addObserver(this);
+    if (DocumentStore.i.isOpen) {
+      final first = EditorRepository.i.current.volumes.firstOrNull?.chapters.firstOrNull;
+      if (first != null) _activeChapterId = first.id;
+    }
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() => _elapsedTime++);
     });
   }
 
   @override
-  void dispose() { _timer?.cancel(); _searchCtrl.dispose(); super.dispose(); }
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // 窗口被切走 / 关闭前立即落盘，防抖中的字不丢
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached ||
+        state == AppLifecycleState.hidden) {
+      unawaited(DocumentStore.i.saveNow());
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _timer?.cancel();
+    _searchCtrl.dispose();
+    // 退出编辑器立即落盘
+    unawaited(DocumentStore.i.saveNow());
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
+    if (!DocumentStore.i.isOpen) {
+      return Scaffold(
+        backgroundColor: AppColors.background,
+        body: const Center(
+          child: Text('作品未打开', style: TextStyle(color: AppColors.outline, fontSize: 15)),
+        ),
+      );
+    }
     return Scaffold(
       backgroundColor: AppColors.background,
       body: Stack(children: [
@@ -203,9 +246,18 @@ class _EditorShellState extends State<EditorShell> {
                         onToggleFocus: () => setState(() {
                           _topVisible = false; _leftVisible = false; _rightVisible = false;
                         }),
-                        onSave: () {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('已保存'), duration: Duration(seconds: 1)),
+                        onSave: () async {
+                          final messenger = ScaffoldMessenger.of(context);
+                          final ok = await DocumentStore.i.saveNow();
+                          if (!mounted) return;
+                          final msg = ok
+                              ? '已保存'
+                              : (DocumentStore.i.lastError ?? '保存失败');
+                          messenger.showSnackBar(
+                            SnackBar(
+                              content: Text(msg),
+                              duration: const Duration(seconds: 2),
+                            ),
                           );
                         },
                         onToggleQuickView: () => setState(() => _quickViewExpanded = !_quickViewExpanded),
