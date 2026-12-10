@@ -21,7 +21,12 @@ class DramaCard {
   CardType type;
   List<String> tags;
   bool isStarred;
-  List<String> associatedChapters; // chapter names for V1
+  /// V1 用章节名称做关联（便于展示）
+  List<String> associatedChapters;
+
+  /// 后续统一改用章节 ID 关联：章节改名也不会断链
+  List<String> associatedChapterIds;
+
   String? volumeId;
 
   DramaCard({
@@ -32,6 +37,7 @@ class DramaCard {
     this.tags = const [],
     this.isStarred = false,
     this.associatedChapters = const [],
+    this.associatedChapterIds = const [],
     this.volumeId,
   });
 }
