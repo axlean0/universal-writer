@@ -20,6 +20,8 @@ class EditorRightPanel extends StatefulWidget {
   final bool canUndo;
   final bool canRedo;
   final EditorMode editorMode;
+  /// 当前标签序号 0=大纲 1=卡片 2=图谱。由编辑器状态统一持有，这里只读。
+  final int tabIndex;
   final String outlineContent;
   final List<String> outlineFilterLabels;
 
@@ -32,6 +34,7 @@ class EditorRightPanel extends StatefulWidget {
     this.wordCount = 0, this.elapsedSeconds = 0,
     this.canUndo = false, this.canRedo = false,
     this.editorMode = EditorMode.body,
+    this.tabIndex = 0,
     this.outlineContent = '',
     this.outlineFilterLabels = const [],
   });
@@ -41,7 +44,6 @@ class EditorRightPanel extends StatefulWidget {
 }
 
 class _EditorRightPanelState extends State<EditorRightPanel> {
-  int _tabIndex = 0;
   int? _filterIndex;
   final GlobalKey _filterBtnKey = GlobalKey();
   static const _tabs = ['大纲', '卡片', '图谱'];
@@ -88,7 +90,7 @@ class _EditorRightPanelState extends State<EditorRightPanel> {
       child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
         const Text('快速查看', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700,
             letterSpacing: 0.6, color: AppColors.outline)),
-        if (_tabIndex == 0)
+        if (widget.tabIndex == 0)
           InkWell(
             key: _filterBtnKey,
             onTap: _showFilterMenu,
@@ -180,9 +182,9 @@ class _EditorRightPanelState extends State<EditorRightPanel> {
             padding: const EdgeInsets.all(4),
             decoration: BoxDecoration(color: AppColors.surfaceContainerLow, borderRadius: BorderRadius.circular(999)),
             child: Row(children: List.generate(3, (i) {
-              final sel = i == _tabIndex;
+              final sel = i == widget.tabIndex;
               return Expanded(child: GestureDetector(
-                onTap: () { setState(() => _tabIndex = i); widget.onTabChanged?.call(i); },
+                onTap: () { widget.onTabChanged?.call(i); },
                 child: Container(
                   padding: const EdgeInsets.symmetric(vertical: 6),
                   decoration: BoxDecoration(
@@ -198,7 +200,7 @@ class _EditorRightPanelState extends State<EditorRightPanel> {
           ),
         ),
         // Mode-specific top button
-        if (widget.editorMode == EditorMode.drama && _tabIndex == 0)
+        if (widget.editorMode == EditorMode.drama && widget.tabIndex == 0)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: SizedBox(width: double.infinity, child: FilledButton.icon(
@@ -208,7 +210,7 @@ class _EditorRightPanelState extends State<EditorRightPanel> {
               style: _primaryBtnStyle(),
             )),
           ),
-        if (_tabIndex == 1)
+        if (widget.tabIndex == 1)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: SizedBox(width: double.infinity, child: FilledButton.icon(
@@ -219,17 +221,17 @@ class _EditorRightPanelState extends State<EditorRightPanel> {
             )),
           ),
         // Tab content
-        if (_tabIndex == 0) ...[
+        if (widget.tabIndex == 0) ...[
           _quickViewHeader(),
           const SizedBox(height: 8),
           Expanded(child: _outlinePreview()),
         ],
-        if (_tabIndex == 1) ...[
+        if (widget.tabIndex == 1) ...[
           _quickViewHeader(),
           const SizedBox(height: 8),
           Expanded(child: _cardGrid()),
         ],
-        if (_tabIndex == 2)
+        if (widget.tabIndex == 2)
           Expanded(
             child: Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
               Icon(Icons.hub, size: 48, color: AppColors.outline.withAlpha(60)),

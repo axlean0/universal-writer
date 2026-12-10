@@ -10,6 +10,7 @@ import '../../widgets/editor/editor_right_panel.dart';
 import 'body_outline_page.dart';
 import 'drama_outline_page.dart';
 import 'drama_card_page.dart';
+import 'editor_controller.dart';
 
 class EditorShell extends StatefulWidget {
   final String bookId;
@@ -20,104 +21,84 @@ class EditorShell extends StatefulWidget {
 }
 
 class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
-  bool _topVisible = true;
-  bool _leftVisible = true;
-  bool _rightVisible = true;
-  bool _readOnly = false;
-  bool _quickViewExpanded = false;
-  EditorMode _editorMode = EditorMode.body;
-  int _rightPanelTab = 0; // 0=大纲, 1=卡片, 2=图谱
+  final EditorController _c = EditorController();
+  final GlobalKey<BodyOutlinePageState> _editorKey = GlobalKey();
+  final _searchCtrl = TextEditingController();
+  List<Chapter> _searchResults = [];
 
-  String? _activeChapterId;
-  String? _activeVolumeId; // for drama mode — volume selection independent of chapter
-  Chapter? get _activeChapter =>
-      EditorRepository.i.chapterById(_activeChapterId ?? '');
-  Volume? get _activeVolume {
-    if (_activeVolumeId != null) return EditorRepository.i.volumeById(_activeVolumeId!);
-    if (_activeChapter != null) {
-      for (final v in EditorRepository.i.current.volumes) {
-        if (v.chapters.any((c) => c.id == _activeChapterId)) return v;
-      }
-    }
-    return null;
-  }
-
-  void _selectChapter(Chapter c) {
-    if (c.id == _activeChapterId) {
-      setState(() {}); // 同章重复点击不必落盘
-      return;
-    }
-    // 切章前先落盘，保证刚写的字立刻进文件
-    unawaited(DocumentStore.i.saveNow());
-    setState(() {
-      _activeChapterId = c.id;
-      _activeVolumeId = null;
-    });
-  }
-
-  void _selectVolume(Volume v) => setState(() {
-        _activeVolumeId = v.id;
-        _activeChapterId = null;
-      });
-  void _selectBook() => setState(() {
-        _activeChapterId = null;
-        _activeVolumeId = null;
-      });
+  // ── 中侧工作区：按显式模式枚举渲染 ──
 
   Widget _buildCenterEditor() {
-    // 剧作 + 卡片 tab → card manager
-    if (_editorMode == EditorMode.drama && _rightPanelTab == 1) {
-      return const DramaCardPage();
-    }
-    // 正文 → text editor
-    if (_editorMode == EditorMode.body) {
-      if (_activeChapter != null) {
-        return BodyOutlinePage(
-          key: _editorKey,
-          chapter: _activeChapter!,
-          readOnly: _readOnly,
-          onWordCountChanged: (c) => setState(() => _wordCount = c),
-          onEdited: () => DocumentStore.i.markDirty(),
-          onUndoRedoChanged: (v) => setState(() {
-            _canUndo = _editorKey.currentState?.canUndo ?? false;
-            _canRedo = _editorKey.currentState?.canRedo ?? false;
-          }),
+    switch (_c.mode) {
+      case EditorPaneMode.bodyOutline:
+      case EditorPaneMode.bodyCard:
+        // 正文-卡片：按《正文-卡片结构书》，中间依旧是正文编辑器，只有右侧变
+        return _bodyEditor();
+      case EditorPaneMode.bodyGraph:
+      case EditorPaneMode.dramaGraph:
+        return _graphPlaceholder();
+      case EditorPaneMode.dramaOutline:
+        return DramaOutlinePage(
+          chapter: _c.activeChapter,
+          volume: _c.activeVolume,
+          readOnly: _c.readOnly,
         );
-      }
-      return const Center(child: Text('请选择一个章节开始写作',
-          style: TextStyle(color: AppColors.outline, fontSize: 15)));
+      case EditorPaneMode.dramaCard:
+        return const DramaCardPage();
     }
-    // 剧作 + 其他 → drama outline
-    return DramaOutlinePage(
-      chapter: _activeChapter, volume: _activeVolume, readOnly: _readOnly,
+  }
+
+  Widget _bodyEditor() {
+    final chapter = _c.activeChapter;
+    if (chapter == null) {
+      return const Center(
+        child: Text('请选择一个章节开始写作',
+            style: TextStyle(color: AppColors.outline, fontSize: 15)),
+      );
+    }
+    return BodyOutlinePage(
+      key: _editorKey,
+      chapter: chapter,
+      readOnly: _c.readOnly,
+      onWordCountChanged: (count) => _c.setWordCount(count),
+      onEdited: () => DocumentStore.i.markDirty(),
+      onUndoRedoChanged: (v) {
+        _c.setUndoRedo(
+          canUndo: _editorKey.currentState?.canUndo ?? false,
+          canRedo: _editorKey.currentState?.canRedo ?? false,
+        );
+      },
     );
   }
 
-  // Stats passed from BodyOutlinePage to RightPanel
-  int _wordCount = 0;
-  int _elapsedTime = 0;
-  bool _canUndo = false;
-  bool _canRedo = false;
-  final GlobalKey<BodyOutlinePageState> _editorKey = GlobalKey();
+  /// 图谱两种模式：给一个明确的「未开发」占位，不再落到大纲页。
+  Widget _graphPlaceholder() {
+    return Center(
+      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+        Icon(Icons.hub, size: 48, color: AppColors.outline.withAlpha(60)),
+        const SizedBox(height: 8),
+        Text('图谱功能开发中',
+            style: TextStyle(fontSize: 13, color: AppColors.outline)),
+      ]),
+    );
+  }
 
-  // Global timer — starts on editor entry, never resets
-  Timer? _timer;
+  // ── 快速查看内容 ──
 
-  // Quick view content — synced with current selection
   String get _outlineContent {
-    final book = EditorRepository.i.current;
-    if (_editorMode == EditorMode.drama) {
-      if (_activeChapter != null) return _activeChapter!.dramaOutline;
-      if (_activeVolume != null) return _activeVolume!.dramaOutline;
-      return book.dramaOutline;
+    if (_c.mode.isDrama) {
+      final chapter = _c.activeChapter;
+      if (chapter != null) return chapter.dramaOutline;
+      final volume = _c.activeVolume;
+      if (volume != null) return volume.dramaOutline;
+      return _c.book.dramaOutline;
     }
-    return book.outlinePreview;
+    return _c.book.outlinePreview;
   }
 
   List<String> get _outlineFilterLabels {
-    final book = EditorRepository.i.current;
     final labels = <String>['总纲'];
-    for (final v in book.volumes) {
+    for (final v in _c.book.volumes) {
       labels.add('${v.title}·卷纲');
       for (final c in v.chapters) {
         labels.add('${c.title}·章纲');
@@ -126,13 +107,15 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
     return labels;
   }
 
-  final _searchCtrl = TextEditingController();
-  List<Chapter> _searchResults = [];
+  // ── 搜索 ──
 
   void _search(String q) {
-    if (q.isEmpty) { setState(() => _searchResults = []); return; }
+    if (q.isEmpty) {
+      setState(() => _searchResults = []);
+      return;
+    }
     final results = <Chapter>[];
-    for (final v in EditorRepository.i.current.volumes) {
+    for (final v in _c.book.volumes) {
       for (final c in v.chapters) {
         if (c.title.contains(q) || c.body.contains(q)) results.add(c);
       }
@@ -141,21 +124,40 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
   }
 
   void _jumpToChapter(Chapter c) {
-    setState(() { _activeChapterId = c.id; _searchResults = []; });
-    _searchCtrl.clear();
+    _c.selectChapter(c.id);
+    setState(() {
+      _searchResults = [];
+      _searchCtrl.clear();
+    });
   }
+
+  // ── 选中 ──
+
+  void _selectChapter(Chapter c) {
+    if (c.id == _c.activeChapterId) return;
+    // 切章前先落盘，保证刚写的字立刻进文件
+    unawaited(DocumentStore.i.saveNow());
+    _c.selectChapter(c.id);
+  }
+
+  // ── 生命周期 ──
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _c.addListener(_onControllerChanged);
+
     if (DocumentStore.i.isOpen) {
-      final first = EditorRepository.i.current.volumes.firstOrNull?.chapters.firstOrNull;
-      if (first != null) _activeChapterId = first.id;
+      final first =
+          EditorRepository.i.current.volumes.firstOrNull?.chapters.firstOrNull;
+      if (first != null) _c.activeChapterId = first.id;
     }
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() => _elapsedTime++);
-    });
+    _c.startClock();
+  }
+
+  void _onControllerChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
@@ -172,12 +174,15 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _timer?.cancel();
+    _c.removeListener(_onControllerChanged);
+    _c.dispose();
     _searchCtrl.dispose();
     // 退出编辑器立即落盘
     unawaited(DocumentStore.i.saveNow());
     super.dispose();
   }
+
+  // ── 构建 ──
 
   @override
   Widget build(BuildContext context) {
@@ -185,82 +190,72 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
       return Scaffold(
         backgroundColor: AppColors.background,
         body: const Center(
-          child: Text('作品未打开', style: TextStyle(color: AppColors.outline, fontSize: 15)),
+          child: Text('作品未打开',
+              style: TextStyle(color: AppColors.outline, fontSize: 15)),
         ),
       );
     }
+
     return Scaffold(
       backgroundColor: AppColors.background,
       body: Stack(children: [
         // ── Main Row (bottom layer) ──
         Row(children: [
-          if (_leftVisible)
+          if (_c.leftVisible)
             SizedBox(
               width: AppSpacing.sidebarWidth,
               child: ChapterTree(
-                activeChapterId: _activeChapterId,
-                activeVolumeId: _activeVolumeId,
-                initialMode: _editorMode,
+                activeChapterId: _c.activeChapterId,
+                activeVolumeId: _c.activeVolumeId,
+                initialMode: _c.editorMode,
                 onSelectChapter: _selectChapter,
-                onSelectVolume: _selectVolume,
+                onSelectVolume: (v) => _c.selectVolume(v.id),
                 onBack: () => Navigator.of(context).pop(),
                 onChanged: () => setState(() {}),
-                onModeChanged: (mode) => setState(() => _editorMode = mode),
+                onModeChanged: (mode) => _c.setBodyMode(mode == EditorMode.body),
               ),
             ),
-          if (!_leftVisible)
-            const SizedBox(width: 8),
+          if (!_c.leftVisible) const SizedBox(width: 8),
 
           Expanded(
             child: Column(children: [
-              if (_topVisible)
+              if (_c.topVisible)
                 EditorTopBar(
-                  searchCtrl: _searchCtrl, searchResults: _searchResults,
-                  onSearch: _search, onJumpTo: _jumpToChapter,
-                  onToggleCollapse: () => setState(() => _topVisible = false),
+                  searchCtrl: _searchCtrl,
+                  searchResults: _searchResults,
+                  onSearch: _search,
+                  onJumpTo: _jumpToChapter,
+                  onToggleCollapse: _c.toggleTop,
                 ),
-              if (!_topVisible)
-                _collapseToggle(Icons.expand_more, () => setState(() => _topVisible = true)),
+              if (!_c.topVisible)
+                _collapseToggle(Icons.expand_more, _c.toggleTop),
 
               Expanded(
                 child: Row(children: [
-                  Expanded(
-                    child: _buildCenterEditor(),
-                  ),
-                  if (_rightVisible)
+                  Expanded(child: _buildCenterEditor()),
+                  if (_c.rightVisible)
                     SizedBox(
                       width: AppSpacing.sidebarWidth,
                       child: EditorRightPanel(
-                        isReadOnly: _readOnly, quickViewExpanded: _quickViewExpanded,
-                        wordCount: _wordCount, elapsedSeconds: _elapsedTime,
-                        canUndo: _canUndo, canRedo: _canRedo,
-                        editorMode: _editorMode,
+                        isReadOnly: _c.readOnly,
+                        quickViewExpanded: _c.quickViewExpanded,
+                        wordCount: _c.wordCount,
+                        elapsedSeconds: _c.elapsedSeconds,
+                        canUndo: _c.canUndo,
+                        canRedo: _c.canRedo,
+                        editorMode: _c.editorMode,
+                        tabIndex: _c.mode.tabIndex,
                         outlineContent: _outlineContent,
                         outlineFilterLabels: _outlineFilterLabels,
-                        onSelectBookOutline: _selectBook,
-                        onTabChanged: (i) => setState(() => _rightPanelTab = i),
-                        onUndo: () { _editorKey.currentState?.handleUndo(); },
-                        onRedo: () { _editorKey.currentState?.handleRedo(); },
-                        onToggleReadOnly: () => setState(() => _readOnly = !_readOnly),
+                        onSelectBookOutline: _c.selectBook,
+                        onTabChanged: _c.setTab,
+                        onUndo: () => _editorKey.currentState?.handleUndo(),
+                        onRedo: () => _editorKey.currentState?.handleRedo(),
+                        onToggleReadOnly: _c.toggleReadOnly,
                         onToggleFullscreen: () {},
-                        onToggleFocus: () => setState(() {
-                          _topVisible = false; _leftVisible = false; _rightVisible = false;
-                        }),
-                        onSave: () async {
-                          final messenger = ScaffoldMessenger.of(context);
-                          final ok = await DocumentStore.i.saveNow();
-                          if (!mounted) return;
-                          final msg = ok
-                              ? '已保存'
-                              : (DocumentStore.i.lastError ?? '保存失败');
-                          messenger.showSnackBar(
-                            SnackBar(
-                              content: Text(msg),
-                              duration: const Duration(seconds: 2),
-                            ),
-                          );
-                        },
-                        onToggleQuickView: () => setState(() => _quickViewExpanded = !_quickViewExpanded),
+                        onToggleFocus: _c.enterFocus,
+                        onSave: _save,
+                        onToggleQuickView: _c.toggleQuickView,
                       ),
                     ),
                 ]),
@@ -269,35 +264,37 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
           ),
         ]),
         // ── Collapse/expand buttons (top layer — renders above Row) ──
-        if (_leftVisible)
+        if (_c.leftVisible)
           Positioned(
             left: AppSpacing.sidebarWidth - 12, top: 0, bottom: 0,
-            child: Center(
-              child: _edgeBtn(Icons.chevron_left, () => setState(() => _leftVisible = false)),
-            ),
+            child: Center(child: _edgeBtn(Icons.chevron_left, _c.toggleLeft)),
           ),
-        if (!_leftVisible)
+        if (!_c.leftVisible)
           Positioned(
             left: -4, top: 0, bottom: 0,
-            child: Center(
-              child: _edgeBtn(Icons.chevron_right, () => setState(() => _leftVisible = true)),
-            ),
+            child: Center(child: _edgeBtn(Icons.chevron_right, _c.toggleLeft)),
           ),
-        if (_rightVisible)
+        if (_c.rightVisible)
           Positioned(
             right: AppSpacing.sidebarWidth - 12, top: 0, bottom: 0,
-            child: Center(
-              child: _edgeBtn(Icons.chevron_right, () => setState(() => _rightVisible = false)),
-            ),
+            child: Center(child: _edgeBtn(Icons.chevron_right, _c.toggleRight)),
           ),
-        if (!_rightVisible)
+        if (!_c.rightVisible)
           Positioned(
             right: -4, top: 0, bottom: 0,
-            child: Center(
-              child: _edgeBtn(Icons.chevron_left, () => setState(() => _rightVisible = true)),
-            ),
+            child: Center(child: _edgeBtn(Icons.chevron_left, _c.toggleRight)),
           ),
       ]),
+    );
+  }
+
+  Future<void> _save() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final ok = await DocumentStore.i.saveNow();
+    if (!mounted) return;
+    final msg = ok ? '已保存' : (DocumentStore.i.lastError ?? '保存失败');
+    messenger.showSnackBar(
+      SnackBar(content: Text(msg), duration: const Duration(seconds: 2)),
     );
   }
 
