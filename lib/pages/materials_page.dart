@@ -104,8 +104,38 @@ class _MaterialsPageState extends State<MaterialsPage> {
   void _restore(MaterialItem item) {
     setState(() { _trash.removeWhere((i) => i.id == item.id); _items.add(item.copyWith(deletedAt: null)); });
   }
-  void _deleteForever(MaterialItem item) => setState(() => _trash.removeWhere((i) => i.id == item.id));
-  void _clearTrash() => setState(() => _trash.clear());
+  Future<void> _deleteForever(MaterialItem item) async {
+    // 彻底删除不可恢复，必须二次确认
+    final sure = await _confirm('彻底删除素材', '「${item.name}」将被永久删除，无法恢复。确定吗？');
+    if (!sure) return;
+    setState(() => _trash.removeWhere((i) => i.id == item.id));
+  }
+
+  Future<void> _clearTrash() async {
+    final sure = await _confirm('清空回收站', '回收站里的所有素材都会被永久删除，无法恢复。');
+    if (!sure) return;
+    setState(() => _trash.clear());
+  }
+
+  /// 通用二次确认弹窗。
+  Future<bool> _confirm(String title, String content) async {
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: Text(content),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+            child: const Text('确定'),
+          ),
+        ],
+      ),
+    );
+    return result ?? false;
+  }
   void _toggleBatch() => setState(() { _batchMode = !_batchMode; if (!_batchMode) _selectedIds.clear(); });
   void _toggleSel(String id) => setState(() { if (_selectedIds.contains(id)) { _selectedIds.remove(id); } else { _selectedIds.add(id); } });
   void _batchDelete() {

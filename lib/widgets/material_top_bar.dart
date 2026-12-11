@@ -204,14 +204,14 @@ class _MaterialTopBarState extends State<MaterialTopBar> {
                     Text('删除于 ${item.deletedAt != null ? '${DateTime.now().difference(item.deletedAt!).inDays}天前' : '刚刚'}',
                         style: const TextStyle(fontSize: 10, color: AppColors.outline)),
                   ])),
-                  IconButton(onPressed: () { widget.onRestore(item); Navigator.of(c).pop(); },
+                  IconButton(onPressed: () { Navigator.of(c).pop(); widget.onRestore(item); },
                       icon: const Icon(Icons.restore_from_trash, size: 18), splashRadius: 16, color: AppColors.secondary),
-                  IconButton(onPressed: () { widget.onDeleteForever(item); Navigator.of(c).pop(); },
+                  IconButton(onPressed: () { Navigator.of(c).pop(); widget.onDeleteForever(item); },
                       icon: const Icon(Icons.delete_forever, size: 18), splashRadius: 16, color: AppColors.onSurfaceVariant),
                 ]));
             }),
     footer: widget.trashedItems.isEmpty ? null : TextButton(
-      onPressed: () { widget.onClearTrash(); Navigator.of(c).pop(); },
+      onPressed: () { Navigator.of(c).pop(); widget.onClearTrash(); },
       child: const Text('清空回收站', style: TextStyle(fontSize: 12, color: AppColors.outline)),
     ),
   );
