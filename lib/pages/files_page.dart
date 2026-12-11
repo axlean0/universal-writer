@@ -4,6 +4,7 @@ import 'dart:io' show Platform;
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../models/file_item.dart';
+import '../data/book_index.dart' show BookIndex;
 import '../data/document_store.dart';
 import '../data/project_storage.dart';
 import '../data/file_system_service.dart';
@@ -14,6 +15,7 @@ import '../widgets/file_top_bar.dart';
 import '../widgets/file_card.dart';
 import '../widgets/create_file_dialog.dart';
 import '../widgets/batch_bar.dart';
+import '../widgets/import_work_dialog.dart';
 import 'editor/editor_controller.dart';
 import 'editor/editor_shell.dart';
 
@@ -150,6 +152,22 @@ class _FilesPageState extends State<FilesPage> {
   Future<void> _importPaths(List<String> paths) async {
     if (paths.isEmpty) return;
     final target = _currentDir ?? _rootDir;
+
+    // 导到作品根目录、且是 txt：走导入向导（先预览识别出的卷章，再建作品）
+    final hasTxt = paths.any((p) => p.toLowerCase().endsWith('.txt'));
+    if (hasTxt && target == _rootDir) {
+      showDialog(
+        context: context,
+        builder: (_) => ImportWorkDialog(
+          paths: paths,
+          targetDir: target,
+          targetIsBooksRoot: true,
+          onConfirm: (mode) => _importAsWork(paths, mode),
+        ),
+      );
+      return;
+    }
+
     final targetName = _atRoot
         ? '全部作品'
         : target.split(Platform.pathSeparator).last;
@@ -169,6 +187,33 @@ class _FilesPageState extends State<FilesPage> {
     _toast(failed == 0
         ? '已导入 ${paths.length} 个文件'
         : '${paths.length - failed} 个导入成功，$failed 个失败');
+    await _load();
+  }
+
+  /// 导入成作品：复制 txt 进根目录 → 按选择的切分方式解析 → 立刻建成作品文件夹。
+  Future<void> _importAsWork(List<String> paths, ImportSplitMode mode) async {
+    final target = _currentDir ?? _rootDir;
+    for (final path in paths) {
+      final copied = await FileSystemService.importFile(path, target);
+      if (copied == null) continue;
+      if (!copied.toLowerCase().endsWith('.txt')) continue;
+
+      final name = copied.split(Platform.pathSeparator).last;
+      final title = name.toLowerCase().endsWith('.txt')
+          ? name.substring(0, name.length - 4)
+          : name;
+      await DocumentStore.i.openTxtWork(
+        copied,
+        title,
+        forceSingleChapter: mode == ImportSplitMode.singleChapter,
+      );
+      // 导入向导里确认过切分方式，这里直接落成作品文件夹
+      await DocumentStore.i.saveNow();
+      await DocumentStore.i.closeBook();
+    }
+    BookIndex.invalidate();
+    if (!mounted) return;
+    _toast('已导入 ${paths.length} 个作品');
     await _load();
   }
 

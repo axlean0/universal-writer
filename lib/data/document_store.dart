@@ -83,7 +83,8 @@ class DocumentStore extends ChangeNotifier {
 
   /// 打开一部「还没升级成文件夹」的 txt：解析成卷章结构放在内存里。
   /// 只有真正发生修改（saveNow）时才会建成作品文件夹。
-  Future<void> openTxtWork(String path, String title) async {
+  Future<void> openTxtWork(String path, String title,
+      {bool forceSingleChapter = false}) async {
     await closeBook();
 
     // 这里必须用宽容读取：中文 txt 大多是 GBK，严格 UTF-8 会直接抛异常
@@ -94,7 +95,7 @@ class DocumentStore extends ChangeNotifier {
       return;
     }
 
-    final parsed = parseTxtWork(raw, title);
+    final parsed = parseTxtWork(raw, title, forceSingleChapter: forceSingleChapter);
     final bookId = await ProjectStorage.nextBookId();
 
     ids.reset();

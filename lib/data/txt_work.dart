@@ -32,7 +32,7 @@ final _volumeRe = RegExp(
 );
 
 /// 解析纯文本。[fallbackTitle] 用在「整篇当一章」的情况下。
-ParsedWork parseTxtWork(String raw, String fallbackTitle) {
+ParsedWork parseTxtWork(String raw, String fallbackTitle, {bool forceSingleChapter = false}) {
   var text = raw;
   if (text.startsWith('\uFEFF')) text = text.substring(1); // 去 BOM
   text = text.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
@@ -98,15 +98,26 @@ ParsedWork parseTxtWork(String raw, String fallbackTitle) {
     volumes.first.chapters[0].title = fallbackTitle;
   }
 
-  if (volumes.isEmpty) {
+  if (forceSingleChapter) {
+    // 用户选了「整篇作为一章」：丢掉自动识别的结果，全文归一章
+    volumes
+      ..clear()
+      ..add(Volume(
+        id: '',
+        title: '第一卷',
+        order: 0,
+        chapters: [
+          Chapter(id: '', title: fallbackTitle, body: text.trim(), order: 0),
+        ],
+      ));
+  } else if (volumes.isEmpty) {
     // 一个标题都没认出来：整篇一章
-    final body = text.trim();
     volumes.add(Volume(
       id: '',
       title: '第一卷',
       order: 0,
       chapters: [
-        Chapter(id: '', title: fallbackTitle, body: body, order: 0),
+        Chapter(id: '', title: fallbackTitle, body: text.trim(), order: 0),
       ],
     ));
   }
