@@ -17,6 +17,7 @@ import 'demo_seed.dart';
 import 'document_commands.dart';
 import 'id_gen.dart';
 import 'project_storage.dart';
+import 'stats_store.dart';
 import 'word_count.dart';
 
 class DocumentStore extends ChangeNotifier {
@@ -195,6 +196,10 @@ class DocumentStore extends ChangeNotifier {
       _dirty = false;
       _lastError = null;
       notifyListeners();
+      // 记一笔当日产出，统计界面靠它算趋势（失败不影响保存）
+      final totalWords = book.volumes.fold<int>(
+          0, (sum, v) => sum + v.chapters.fold<int>(0, (s, c) => s + c.wordCount));
+      unawaited(StatsStore.recordTotalWords(book.id, totalWords));
       return true;
     } catch (e) {
       _dirty = true;

@@ -1,8 +1,19 @@
 import 'dart:math';
+
 import 'package:flutter/material.dart';
+
+import '../data/book_index.dart';
+import '../data/stats_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/sidebar.dart';
 
+/// 统计界面。
+///
+/// 数据来源：
+/// - 作品与字数：扫描磁盘上的作品目录（[BookIndex]）；
+/// - 每日新增字数与写作时长：`<文档>/UniversalWriter/统计.json`（[StatsStore]），
+///   边写边记，历史量算不出来只能记。
+/// 不再有任何写死的曲线。
 class StatsPage extends StatefulWidget {
   final VoidCallback? onNavigateToWriting;
   final VoidCallback? onNavigateToFiles;
@@ -11,8 +22,10 @@ class StatsPage extends StatefulWidget {
 
   const StatsPage({
     super.key,
-    this.onNavigateToWriting, this.onNavigateToFiles,
-    this.onNavigateToMaterials, this.onNavigateToSettings,
+    this.onNavigateToWriting,
+    this.onNavigateToFiles,
+    this.onNavigateToMaterials,
+    this.onNavigateToSettings,
   });
 
   @override
@@ -20,55 +33,159 @@ class StatsPage extends StatefulWidget {
 }
 
 class _StatsPageState extends State<StatsPage> {
-  // ── Interactive state ──
-  int _timeIndex = 0;   // 0=日, 1=周, 2=月, 3=年
+  int _timeIndex = 0; // 0=日, 1=周, 2=月, 3=年
   int _metricIndex = 0; // 0=字数, 1=时长
-
-  // ── Mock data: 4 time periods × 2 metrics ──
-  // _allTrends[timeIndex][metricIndex] = list of 7 data points (0.0-1.0)
-  late final List<List<List<double>>> _allTrends;
-  late final List<List<List<double>>> _allBars;
-  late final List<double> _heatData;
-
-  List<double> get _trendData => _allTrends[_timeIndex][_metricIndex];
-  List<double> get _barData => _allBars[_timeIndex][_metricIndex];
+  bool _loading = true;
+  List<_BookRow> _books = [];
 
   static const _metricUnits = ['字', '小时'];
-
-  String get _dateRange => switch (_timeIndex) {
-    0 => '2024年3月27日',
-    1 => '2024年3月21日 - 2024年3月27日',
-    2 => '2024年3月',
-    _ => '2024年',
-  };
-
-  String get _statValue {
-    // Vary stat card values by time × metric
-    const vals = [
-      ['124.8k', '128.3k', '492.1k', '1.56M'], // 字数-日/周/月/年
-      ['4.2', '28.5', '116', '1,240'],          // 时长-日/周/月/年
-    ];
-    return vals[_metricIndex][_timeIndex];
-  }
-
-  String get _statUnit => _metricUnits[_metricIndex];
 
   @override
   void initState() {
     super.initState();
-    final rng = Random(42);
-    // Generate data for 4 time periods × 2 metrics
-    _allTrends = List.generate(4, (t) => List.generate(2, (m) {
-      final base = m == 0 ? 0.15 : 0.1; // words vs hours
-      final scale = m == 0 ? 0.7 : 0.8;
-      return List.generate(7, (_) => base + rng.nextDouble() * scale);
-    }));
-    _allBars = List.generate(4, (t) => List.generate(2, (m) {
-      final base = m == 0 ? 0.15 : 0.1;
-      final scale = m == 0 ? 0.75 : 0.8;
-      return List.generate(7, (_) => base + rng.nextDouble() * scale);
-    }));
-    _heatData = List.generate(140, (_) => rng.nextDouble());
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final scanned = await BookIndex.scan();
+      // 让统计文件里的总字数和磁盘对齐（新导入/外部改动也能算进来）
+      await StatsStore.syncTotals({for (final b in scanned) b.id: b.wordCount});
+      if (!mounted) return;
+      setState(() {
+        _books = [for (final b in scanned) _BookRow(name: b.title, words: b.wordCount)]
+          ..sort((a, b) => b.words.compareTo(a.words));
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _loading = false);
+    }
+  }
+
+  // ── 真实数据 ──
+
+  int get _totalWords => StatsStore.totalWords;
+  int get _totalMinutes => StatsStore.totalMinutes;
+  int get _streak => StatsStore.streakDays;
+
+  bool get _hasHistory => _totalWords > 0 || _totalMinutes > 0;
+
+  /// 当前时间尺度下的 7 个桶的起始日。
+  List<DateTime> get _buckets {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    switch (_timeIndex) {
+      case 0:
+        return [for (var i = 6; i >= 0; i--) today.subtract(Duration(days: i))];
+      case 1:
+        final monday = today.subtract(Duration(days: today.weekday - 1));
+        return [for (var i = 6; i >= 0; i--) monday.subtract(Duration(days: 7 * i))];
+      case 2:
+        return [for (var i = 6; i >= 0; i--) DateTime(now.year, now.month - i, 1)];
+      default:
+        return [for (var i = 6; i >= 0; i--) DateTime(now.year - i, 1, 1)];
+    }
+  }
+
+  DateTime _bucketEnd(DateTime start, int index) {
+    final buckets = _buckets;
+    if (index + 1 < buckets.length) return buckets[index + 1];
+    // 最后一个桶到今天为止
+    final now = DateTime.now();
+    return DateTime(now.year, now.month, now.day).add(const Duration(days: 1));
+  }
+
+  int _sumWords(DateTime start, DateTime end) {
+    var total = 0;
+    var day = start;
+    while (day.isBefore(end)) {
+      total += StatsStore.wordsOn(day);
+      day = day.add(const Duration(days: 1));
+    }
+    return total;
+  }
+
+  int _sumMinutes(DateTime start, DateTime end) {
+    var total = 0;
+    var day = start;
+    while (day.isBefore(end)) {
+      total += StatsStore.minutesOn(day);
+      day = day.add(const Duration(days: 1));
+    }
+    return total;
+  }
+
+  /// 当前尺度 × 当前指标下的 7 个真实取值。
+  List<double> get _bucketValues {
+    final buckets = _buckets;
+    return [
+      for (var i = 0; i < buckets.length; i++)
+        (_metricIndex == 0
+                ? _sumWords(buckets[i], _bucketEnd(buckets[i], i))
+                : _sumMinutes(buckets[i], _bucketEnd(buckets[i], i)) *
+                    1.0)
+            .toDouble(),
+    ];
+  }
+
+  /// 折线/柱状图要的是 0~1 的归一化值。
+  List<double> _normalized(List<double> raw) {
+    final maxValue = raw.fold<double>(0, (m, v) => v > m ? v : m);
+    if (maxValue <= 0) return List<double>.filled(raw.length, 0);
+    return raw.map((v) => (v / maxValue).clamp(0.0, 1.0)).toList();
+  }
+
+  List<double> get _trendData => _normalized(_bucketValues);
+
+  List<double> get _heatData {
+    final days = StatsStore.recentWords(140).map((e) => e.value.toDouble()).toList();
+    return _normalized(days);
+  }
+
+  List<String> get _bucketLabels => [
+        for (var i = 0; i < _buckets.length; i++) _labelFor(_buckets[i]),
+      ];
+
+  String _labelFor(DateTime d) {
+    switch (_timeIndex) {
+      case 0:
+      case 1:
+        return '${d.month}/${d.day}';
+      case 2:
+        return '${d.month}月';
+      default:
+        return '${d.year}';
+    }
+  }
+
+  String get _dateRange {
+    final buckets = _buckets;
+    final first = buckets.first;
+    final last = buckets.last;
+    switch (_timeIndex) {
+      case 0:
+        return '${first.year}年${first.month}月${first.day}日 - ${last.month}月${last.day}日';
+      case 1:
+        return '${first.month}月${first.day}日 - ${last.month}月${last.day}日';
+      case 2:
+        return '${first.year}年${first.month}月 - ${last.year}年${last.month}月';
+      default:
+        return '${first.year}年 - ${last.year}年';
+    }
+  }
+
+  String get _statUnit => _metricUnits[_metricIndex];
+
+  String _formatCount(int n) {
+    if (n >= 1000000) return '${(n / 1000000).toStringAsFixed(2)}M';
+    if (n >= 10000) return '${(n / 10000).toStringAsFixed(1)}k';
+    return '$n';
+  }
+
+  String _formatHours(int minutes) {
+    if (minutes < 60) return '$minutes';
+    return (minutes / 60).toStringAsFixed(1);
   }
 
   @override
@@ -125,59 +242,87 @@ class _StatsPageState extends State<StatsPage> {
       const Text('统计', style: TextStyle(fontFamily: 'Manrope', fontSize: 40,
           fontWeight: FontWeight.w700, height: 48 / 40, letterSpacing: -0.8, color: AppColors.onBackground)),
       const SizedBox(height: 4),
-      Text('回顾你的创作历程与产出效率',
-          style: TextStyle(fontFamily: 'Manrope', fontSize: 15, color: AppColors.onSurfaceVariant.withAlpha(180))),
+      Text(
+        _loading
+            ? '正在统计…'
+            : _hasHistory
+                ? '回顾你的创作历程与产出效率'
+                : '还没有写作记录：去写几段字，这里就会有数据',
+        style: TextStyle(fontFamily: 'Manrope', fontSize: 15,
+            color: AppColors.onSurfaceVariant.withAlpha(180)),
+      ),
     ]);
   }
 
   // ── Stat cards ──
+
   Widget _buildStatCards() {
     final cards = [
-      (_metricIndex == 0 ? '总字数' : '累计时长', _statValue, _statUnit, _metricIndex == 0 ? Icons.text_fields : Icons.timer),
-      ('总作品数', '12', '部', Icons.menu_book),
-      ('连续创作天数', '24', '天', Icons.whatshot),
-      (_metricIndex == 1 ? '总字数' : '累计创作时长', _metricIndex == 1 ? '124.8k' : '316', _metricIndex == 1 ? '字' : '小时', _metricIndex == 1 ? Icons.text_fields : Icons.timer),
+      (
+        _metricIndex == 0 ? '总字数' : '累计时长',
+        _metricIndex == 0 ? _formatCount(_totalWords) : _formatHours(_totalMinutes),
+        _statUnit,
+        _metricIndex == 0 ? Icons.text_fields : Icons.timer,
+      ),
+      ('总作品数', '${_books.length}', '部', Icons.menu_book),
+      ('连续创作天数', '$_streak', '天', Icons.whatshot),
+      (
+        _metricIndex == 0 ? '累计时长' : '总字数',
+        _metricIndex == 0 ? _formatHours(_totalMinutes) : _formatCount(_totalWords),
+        _metricIndex == 0 ? '小时' : '字',
+        _metricIndex == 0 ? Icons.timer : Icons.text_fields,
+      ),
     ];
     return GridView.builder(
-      shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 4, crossAxisSpacing: 16, mainAxisSpacing: 16, childAspectRatio: 1.3),
+          crossAxisCount: 4, crossAxisSpacing: 16, mainAxisSpacing: 16, childAspectRatio: 1.3),
       itemCount: 4,
       itemBuilder: (_, i) {
         final (label, value, unit, icon) = cards[i];
         return Container(
           padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(AppRadius.lg),
-            border: Border.all(color: AppColors.outlineVariant)),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-            Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-              Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600,
-                  letterSpacing: 0.6, color: AppColors.onSurfaceVariant)),
-              Icon(icon, size: 20, color: AppColors.outline),
-            ]),
-            Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-              Text(value, style: const TextStyle(fontFamily: 'Manrope', fontSize: 30, fontWeight: FontWeight.w700, color: AppColors.primary)),
-              const SizedBox(width: 4),
-              Padding(padding: const EdgeInsets.only(bottom: 3),
-                child: Text(unit, style: const TextStyle(fontSize: 15, color: AppColors.secondary))),
-            ]),
-          ]),
+          decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(AppRadius.lg),
+              border: Border.all(color: AppColors.outlineVariant)),
+          child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                  Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600,
+                      letterSpacing: 0.6, color: AppColors.onSurfaceVariant)),
+                  Icon(icon, size: 20, color: AppColors.outline),
+                ]),
+                Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                  Text(value, style: const TextStyle(fontFamily: 'Manrope', fontSize: 30,
+                      fontWeight: FontWeight.w700, color: AppColors.primary)),
+                  const SizedBox(width: 4),
+                  Padding(padding: const EdgeInsets.only(bottom: 3),
+                      child: Text(unit, style: const TextStyle(fontSize: 15, color: AppColors.secondary))),
+                ]),
+              ]),
         );
       },
     );
   }
 
-  // ── Controls (interactive) ──
+  // ── Controls ──
+
   Widget _buildControls() {
     return Wrap(spacing: 12, runSpacing: 12, crossAxisAlignment: WrapCrossAlignment.center, children: [
       Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        decoration: BoxDecoration(color: AppColors.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(AppRadius.lg), border: Border.all(color: AppColors.outlineVariant)),
-        child: const Row(mainAxisSize: MainAxisSize.min, children: [
-          Text('全部作品', style: TextStyle(fontSize: 15, color: AppColors.onSurface)),
-          SizedBox(width: 8),
-          Icon(Icons.expand_more, size: 18, color: AppColors.onSurfaceVariant),
+        decoration: BoxDecoration(
+            color: AppColors.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(AppRadius.lg),
+            border: Border.all(color: AppColors.outlineVariant)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Text('全部作品', style: const TextStyle(fontSize: 15, color: AppColors.onSurface)),
+          const SizedBox(width: 8),
+          const Icon(Icons.expand_more, size: 18, color: AppColors.onSurfaceVariant),
         ]),
       ),
       _switcher(['日', '周', '月', '年'], _timeIndex, (i) => setState(() => _timeIndex = i)),
@@ -213,6 +358,7 @@ class _StatsPageState extends State<StatsPage> {
   }
 
   // ── Left: trend + heatmap ──
+
   Widget _buildLeftColumn() {
     return Column(children: [
       _buildTrendChart(),
@@ -224,22 +370,30 @@ class _StatsPageState extends State<StatsPage> {
   Widget _buildTrendChart() {
     return Container(
       padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(AppRadius.lg),
-        border: Border.all(color: AppColors.outlineVariant)),
+      decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+          border: Border.all(color: AppColors.outlineVariant)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-          const Text('写作趋势', style: TextStyle(fontFamily: 'Manrope', fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.primary)),
+          const Text('写作趋势',
+              style: TextStyle(fontFamily: 'Manrope', fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.primary)),
           Text(_dateRange, style: const TextStyle(fontSize: 12, color: AppColors.onSurfaceVariant)),
         ]),
         const SizedBox(height: 24),
-        SizedBox(height: 200, child: CustomPaint(
-          painter: _TrendChartPainter(data: _trendData),
-          size: const Size(double.infinity, 200),
-        )),
+        SizedBox(
+          height: 200,
+          child: CustomPaint(
+            painter: _TrendChartPainter(data: _trendData),
+            size: const Size(double.infinity, 200),
+          ),
+        ),
         const SizedBox(height: 12),
-        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
-              .map((d) => Text(d, style: const TextStyle(fontSize: 11, color: AppColors.onSurfaceVariant))).toList()),
+        Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: _bucketLabels
+                .map((d) => Text(d, style: const TextStyle(fontSize: 11, color: AppColors.onSurfaceVariant)))
+                .toList()),
       ]),
     );
   }
@@ -247,11 +401,14 @@ class _StatsPageState extends State<StatsPage> {
   Widget _buildHeatmap() {
     return Container(
       padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(AppRadius.lg),
-        border: Border.all(color: AppColors.outlineVariant)),
+      decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+          border: Border.all(color: AppColors.outlineVariant)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-          const Text('创作热力图', style: TextStyle(fontFamily: 'Manrope', fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.primary)),
+          const Text('创作热力图',
+              style: TextStyle(fontFamily: 'Manrope', fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.primary)),
           Row(children: [
             const Text('少', style: TextStyle(fontSize: 10, color: AppColors.onSurfaceVariant)),
             const SizedBox(width: 4),
@@ -274,9 +431,11 @@ class _StatsPageState extends State<StatsPage> {
             width: 14, height: 14,
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(2),
-              color: v > 0.7 ? AppColors.secondary
-                  : v > 0.4 ? AppColors.secondary.withAlpha(80)
-                  : AppColors.surfaceContainer,
+              color: v > 0.7
+                  ? AppColors.secondary
+                  : v > 0.4
+                      ? AppColors.secondary.withAlpha(80)
+                      : AppColors.surfaceContainer,
             ),
           )).toList()),
       ]),
@@ -284,6 +443,7 @@ class _StatsPageState extends State<StatsPage> {
   }
 
   // ── Right: activity + rankings ──
+
   Widget _buildRightColumn() {
     return Column(children: [
       _buildActivityChart(),
@@ -292,30 +452,39 @@ class _StatsPageState extends State<StatsPage> {
     ]);
   }
 
+  /// 近期活跃度：最近 7 天的真实字数。
   Widget _buildActivityChart() {
+    final days = StatsStore.recentWords(7);
+    final maxValue = days.fold<int>(0, (m, e) => e.value > m ? e.value : m);
     return Container(
       padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(AppRadius.lg),
-        border: Border.all(color: AppColors.outlineVariant)),
+      decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+          border: Border.all(color: AppColors.outlineVariant)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('近期活跃度', style: TextStyle(fontFamily: 'Manrope', fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.primary)),
+        const Text('近期活跃度',
+            style: TextStyle(fontFamily: 'Manrope', fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.primary)),
         const SizedBox(height: 24),
-        SizedBox(height: 150,
+        SizedBox(
+          height: 150,
           child: Row(crossAxisAlignment: CrossAxisAlignment.end, mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: List.generate(7, (i) {
-              final h = 120 * _barData[i];
-              final idx = 21 + i;
+              final value = days[i].value;
+              final ratio = maxValue == 0 ? 0.0 : value / maxValue;
+              final h = 120 * ratio;
               return Column(mainAxisAlignment: MainAxisAlignment.end, children: [
                 Container(
                   width: 28,
                   height: max(h, 4),
                   decoration: BoxDecoration(
                     borderRadius: const BorderRadius.vertical(top: Radius.circular(AppRadius.normal)),
-                    color: AppColors.secondary.withAlpha(80 + (_barData[i] * 150).round()),
+                    color: AppColors.secondary.withAlpha(80 + (ratio * 150).round()),
                   ),
                 ),
                 const SizedBox(height: 8),
-                Text('3.$idx', style: const TextStyle(fontSize: 10, color: AppColors.onSurfaceVariant)),
+                Text('${days[i].key.month}/${days[i].key.day}',
+                    style: const TextStyle(fontSize: 10, color: AppColors.onSurfaceVariant)),
               ]);
             }),
           ),
@@ -324,23 +493,29 @@ class _StatsPageState extends State<StatsPage> {
     );
   }
 
+  /// 作品排行榜：按真实字数排。
   Widget _buildRankings() {
-    const items = [
-      ('荒原上的灯塔', '54,203', 0.85),
-      ('未尽之夏', '32,112', 0.60),
-      ('硅基漫游指南', '12,890', 0.35),
-      ('夜航日记', '8,450', 0.20),
-    ];
+    final top = _books.take(4).toList();
+    final maxWords = top.isEmpty ? 1 : max(top.first.words, 1);
     return Container(
       padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(AppRadius.lg),
-        border: Border.all(color: AppColors.outlineVariant)),
+      decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+          border: Border.all(color: AppColors.outlineVariant)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('作品排行榜', style: TextStyle(fontFamily: 'Manrope', fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.primary)),
+        const Text('作品排行榜',
+            style: TextStyle(fontFamily: 'Manrope', fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.primary)),
         const SizedBox(height: 24),
-        ...items.asMap().entries.map((e) {
+        if (top.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 16),
+            child: Text('还没有作品', style: TextStyle(fontSize: 13, color: AppColors.outline)),
+          ),
+        ...top.asMap().entries.map((e) {
           final idx = e.key;
-          final (name, words, pct) = e.value;
+          final row = e.value;
+          final pct = maxWords == 0 ? 0.0 : row.words / maxWords;
           return Padding(
             padding: const EdgeInsets.only(bottom: 16),
             child: Row(children: [
@@ -351,22 +526,18 @@ class _StatsPageState extends State<StatsPage> {
                     color: idx == 0 ? Colors.white : AppColors.onSurfaceVariant))),
               const SizedBox(width: 12),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(name, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.onSurface)),
+                Text(row.name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.onSurface)),
                 const SizedBox(height: 4),
                 Container(height: 6, decoration: BoxDecoration(color: AppColors.surfaceContainerHigh, borderRadius: BorderRadius.circular(3)),
-                  child: FractionallySizedBox(alignment: Alignment.centerLeft, widthFactor: pct,
+                  child: FractionallySizedBox(alignment: Alignment.centerLeft, widthFactor: pct.clamp(0.0, 1.0),
                     child: Container(decoration: BoxDecoration(color: AppColors.secondary, borderRadius: BorderRadius.circular(3))))),
               ])),
               const SizedBox(width: 12),
-              Text(words, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.primary)),
+              Text('${row.words}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.primary)),
             ]),
           );
         }),
-        const Divider(color: AppColors.outlineVariant),
-        Center(child: TextButton(
-          onPressed: () {},
-          child: const Text('查看全部榜单', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.secondary)),
-        )),
       ]),
     );
   }
@@ -396,7 +567,14 @@ class _StatsPageState extends State<StatsPage> {
     ]));
 }
 
-// ── Custom Painter (stable data, no Random) ──
+class _BookRow {
+  final String name;
+  final int words;
+
+  const _BookRow({required this.name, required this.words});
+}
+
+// ── 折线图绘制（数据由真实统计归一化后传入）──
 class _TrendChartPainter extends CustomPainter {
   final List<double> data;
   _TrendChartPainter({required this.data});
@@ -415,27 +593,30 @@ class _TrendChartPainter extends CustomPainter {
       return Offset(x, y);
     });
 
-    // Area fill
+    // 面积填充
     final areaPath = Path();
     areaPath.moveTo(points.first.dx, padT + ch);
-    for (final p in points) { areaPath.lineTo(p.dx, p.dy); }
+    for (final p in points) {
+      areaPath.lineTo(p.dx, p.dy);
+    }
     areaPath.lineTo(points.last.dx, padT + ch);
     areaPath.close();
 
     final gradient = LinearGradient(
-      begin: Alignment.topCenter, end: Alignment.bottomCenter,
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
       colors: [AppColors.primaryContainer.withAlpha(40), AppColors.primaryContainer.withAlpha(0)],
     );
     canvas.drawPath(areaPath, Paint()..shader = gradient.createShader(Rect.fromLTWH(0, padT, w, ch)));
 
-    // Grid lines
+    // 网格线
     for (int i = 0; i <= 4; i++) {
       final y = padT + ch * i / 4;
       canvas.drawLine(Offset(padL, y), Offset(w - padR, y),
           Paint()..color = AppColors.outlineVariant.withAlpha(30)..strokeWidth = 0.5);
     }
 
-    // Smooth line
+    // 平滑折线
     final linePath = Path();
     linePath.moveTo(points.first.dx, points.first.dy);
     for (int i = 0; i < points.length - 1; i++) {
@@ -443,11 +624,15 @@ class _TrendChartPainter extends CustomPainter {
       final cp2 = Offset(points[i + 1].dx - cw / 3, points[i + 1].dy);
       linePath.cubicTo(cp1.dx, cp1.dy, cp2.dx, cp2.dy, points[i + 1].dx, points[i + 1].dy);
     }
-    canvas.drawPath(linePath, Paint()
-      ..color = AppColors.secondary..strokeWidth = 2
-      ..style = PaintingStyle.stroke..strokeCap = StrokeCap.round);
+    canvas.drawPath(
+        linePath,
+        Paint()
+          ..color = AppColors.secondary
+          ..strokeWidth = 2
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round);
 
-    // Data points
+    // 数据点
     for (final p in points) {
       canvas.drawCircle(p, 3, Paint()..color = Colors.white);
       canvas.drawCircle(p, 3, Paint()..color = AppColors.secondary..style = PaintingStyle.stroke..strokeWidth = 1.5);

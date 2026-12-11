@@ -1,0 +1,208 @@
+// 写作统计的落盘：`<文档>/UniversalWriter/统计.json`。
+//
+// 为什么需要它：字数总量能从磁盘算出来，但「每天写了多少」「累计写了多久」
+// 是历史量，不算不出来的，必须边写边记。
+//
+// 结构（独立文件，不动作品目录里的四个文件）：
+// {
+//   "version": 1,
+//   "books": {
+//     "book_001": {
+//       "totalWords": 4210,                 // 最近一次已知的总字数，用来算增量
+//       "days": { "2026-12-11": { "words": 120, "minutes": 25 } }
+//     }
+//   }
+// }
+import 'dart:convert';
+
+import 'io_adapter.dart';
+
+class DayRecord {
+  int words;
+  int minutes;
+
+  DayRecord({this.words = 0, this.minutes = 0});
+}
+
+class BookRecord {
+  /// 上一次记录时的总字数（用来算当天增量）。
+  int totalWords;
+  final Map<String, DayRecord> days;
+
+  BookRecord({this.totalWords = 0, Map<String, DayRecord>? days})
+      : days = days ?? <String, DayRecord>{};
+}
+
+class StatsStore {
+  StatsStore._();
+
+  static const fileName = '统计.json';
+
+  static final Map<String, BookRecord> _books = <String, BookRecord>{};
+  static bool _loaded = false;
+
+  /// 只有测试用：清掉内存缓存，强制重新读盘。
+  static void debugReset() {
+    _books.clear();
+    _loaded = false;
+  }
+
+  static String dayKey(DateTime t) {
+    String p(int v) => v.toString().padLeft(2, '0');
+    return '${t.year}-${p(t.month)}-${p(t.day)}';
+  }
+
+  static Future<String> _filePath() async =>
+      joinPath(await resolveWorkspaceRoot(), fileName);
+
+  static Future<void> _ensureLoaded() async {
+    if (_loaded) return;
+    _loaded = true;
+    final raw = await readTextFile(await _filePath());
+    if (raw == null || raw.trim().isEmpty) return;
+    try {
+      final json = jsonDecode(raw) as Map<String, dynamic>;
+      final books = json['books'];
+      if (books is! Map) return;
+      books.forEach((key, value) {
+        if (key is! String || value is! Map) return;
+        final record = BookRecord(
+          totalWords: (value['totalWords'] as num?)?.toInt() ?? 0,
+        );
+        final days = value['days'];
+        if (days is Map) {
+          days.forEach((d, v) {
+            if (d is! String || v is! Map) return;
+            record.days[d] = DayRecord(
+              words: (v['words'] as num?)?.toInt() ?? 0,
+              minutes: (v['minutes'] as num?)?.toInt() ?? 0,
+            );
+          });
+        }
+        _books[key] = record;
+      });
+    } catch (_) {
+      // 统计文件坏了就当没有历史，不影响创作
+    }
+  }
+
+  static Future<void> _persist() async {
+    final books = <String, dynamic>{};
+    _books.forEach((id, record) {
+      books[id] = {
+        'totalWords': record.totalWords,
+        'days': {
+          for (final e in record.days.entries)
+            e.key: {'words': e.value.words, 'minutes': e.value.minutes},
+        },
+      };
+    });
+    await writeTextFile(
+      await _filePath(),
+      const JsonEncoder.withIndent('  ')
+          .convert({'version': 1, 'books': books}),
+    );
+  }
+
+  // ── 记录 ──
+
+  /// 作品保存后调用：把总字数变化记到今天。
+  static Future<void> recordTotalWords(String bookId, int totalWords) async {
+    await _ensureLoaded();
+    final existing = _books[bookId];
+    final record = existing ?? (_books[bookId] = BookRecord());
+    final delta = totalWords - record.totalWords;
+    record.totalWords = totalWords;
+    // 没有变化就不写盘，避免每次防抖保存都多写一个文件
+    if (delta == 0 && existing != null) return;
+    if (delta != 0) {
+      final key = dayKey(DateTime.now());
+      final day = record.days.putIfAbsent(key, () => DayRecord());
+      day.words += delta;
+    }
+    await _persist();
+  }
+
+  /// 退出编辑器时调用：累加本次编辑时长（分钟）。
+  static Future<void> addMinutes(String bookId, int minutes) async {
+    if (minutes <= 0) return;
+    await _ensureLoaded();
+    final record = _books.putIfAbsent(bookId, () => BookRecord());
+    final key = dayKey(DateTime.now());
+    final day = record.days.putIfAbsent(key, () => DayRecord());
+    day.minutes += minutes;
+    await _persist();
+  }
+
+  // ── 查询 ──
+
+  static int get totalWords =>
+      _books.values.fold(0, (sum, r) => sum + r.totalWords);
+
+  static int get totalMinutes => _books.values.fold(
+      0,
+      (sum, r) =>
+          sum + r.days.values.fold(0, (s, d) => s + d.minutes));
+
+  /// 每部作品的总字数。
+  static Map<String, int> wordsByBook() =>
+      {for (final e in _books.entries) e.key: e.value.totalWords};
+
+  /// 某一天的新增字数。
+  static int wordsOn(DateTime day) =>
+      _books.values.fold(0, (s, r) => s + (r.days[dayKey(day)]?.words ?? 0));
+
+  /// 某一天的写作时长（分钟）。
+  static int minutesOn(DateTime day) =>
+      _books.values.fold(0, (s, r) => s + (r.days[dayKey(day)]?.minutes ?? 0));
+
+  /// 从今天往回数，连续有产出（写了字或写了时长）的天数。
+  static int get streakDays {
+    var streak = 0;
+    var cursor = DateTime.now();
+    for (var i = 0; i < 3650; i++) {
+      final hits = wordsOn(cursor) != 0 || minutesOn(cursor) != 0;
+      if (hits) {
+        streak++;
+      } else if (i > 0) {
+        // 今天还没写不算断，从昨天开始算
+        break;
+      }
+      cursor = cursor.subtract(const Duration(days: 1));
+    }
+    return streak;
+  }
+
+  /// 最近 [days] 天的每日新增字数（按日期从早到晚）。
+  static List<MapEntry<DateTime, int>> recentWords(int days) {
+    final today = DateTime.now();
+    return List.generate(days, (i) {
+      final day = today.subtract(Duration(days: days - 1 - i));
+      return MapEntry(day, wordsOn(day));
+    });
+  }
+
+  /// 最近 [days] 天的每日写作时长（分钟）。
+  static List<MapEntry<DateTime, int>> recentMinutes(int days) {
+    final today = DateTime.now();
+    return List.generate(days, (i) {
+      final day = today.subtract(Duration(days: days - 1 - i));
+      return MapEntry(day, minutesOn(day));
+    });
+  }
+
+  /// 从头重算作品总字数（统计文件里没记录过的作品也能显示）。
+  /// 由统计界面在进入时调用，保证「总字数」和磁盘一致。
+  static Future<void> syncTotals(Map<String, int> totals) async {
+    await _ensureLoaded();
+    var changed = false;
+    totals.forEach((id, words) {
+      final record = _books.putIfAbsent(id, () => BookRecord());
+      if (record.totalWords != words) {
+        record.totalWords = words;
+        changed = true;
+      }
+    });
+    if (changed) await _persist();
+  }
+}

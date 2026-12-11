@@ -7,6 +7,7 @@ import '../../models/editor_models.dart';
 import '../../data/card_repository.dart';
 import '../../data/document_commands.dart';
 import '../../data/document_store.dart';
+import '../../data/stats_store.dart';
 import '../../data/editor_repository.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/editor/card_edit_dialog.dart';
@@ -266,6 +267,11 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _c.removeListener(_onControllerChanged);
     DocumentStore.i.removeListener(_onStoreChanged);
+    // 记一笔本次编辑时长（统计界面的「累计时长」靠它）
+    final minutes = _c.elapsedSeconds ~/ 60;
+    if (minutes > 0) {
+      unawaited(StatsStore.addMinutes(widget.bookId, minutes));
+    }
     _c.dispose();
     _searchCtrl.dispose();
     // 退出编辑器立即落盘
