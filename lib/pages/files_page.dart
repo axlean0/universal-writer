@@ -1,6 +1,9 @@
+import 'dart:io' show Platform;
+
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../models/file_item.dart';
+import '../data/file_system_service.dart';
 import '../widgets/sidebar.dart';
 import '../widgets/file_top_bar.dart';
 import '../widgets/file_card.dart';
@@ -9,6 +12,10 @@ import '../widgets/batch_bar.dart';
 
 enum FileViewMode { list, grid, tree }
 
+/// 文件界面 = 作品目录的浏览器。
+///
+/// 数据全部来自磁盘：根目录是 `<文档>/UniversalWriter/作品/`，
+/// 每个作品是一个目录，目录里的四个 json 是系统文件（只读、改名/删除要二次确认）。
 class FilesPage extends StatefulWidget {
   final VoidCallback? onNavigateToWriting;
   final VoidCallback? onNavigateToMaterials;
@@ -27,183 +34,380 @@ class FilesPage extends StatefulWidget {
 }
 
 class _FilesPageState extends State<FilesPage> {
-  List<FileItem> _allFiles = [];
-  List<FileItem> _trashedFiles = [];
+  String _rootDir = '';
+  String? _currentDir;
+  List<FileNode> _nodes = [];
+  List<FileItem> _treeItems = [];
+  List<TrashEntry> _trash = [];
+
   FileViewMode _viewMode = FileViewMode.grid;
   String _sortMode = 'name';
   bool _batchMode = false;
   final Set<String> _selectedIds = {};
   String _searchQuery = '';
 
+  bool get _atRoot => _currentDir == _rootDir;
+
+  String get _currentName {
+    if (_atRoot || _currentDir == null) return '管理你的文件';
+    final sep = Platform.pathSeparator;
+    final parts = _currentDir!.split(sep);
+    return parts.isEmpty ? '管理你的文件' : parts.last;
+  }
+
   @override
   void initState() {
     super.initState();
-    _addSampleData();
+    _load();
   }
 
-  void _addSampleData() {
-    final now = DateTime.now();
-    _allFiles = [
-      FileItem(id: 'f1', name: '创作一号', type: FileType.book,
-        description: '长篇小说', createdAt: now.subtract(const Duration(days: 30)),
-        lastModifiedAt: now.subtract(const Duration(hours: 2)),
-        children: [
-          FileItem(id: 'f1v1', name: '第一卷', type: FileType.folder,
-            parentId: 'f1', createdAt: now.subtract(const Duration(days: 30)),
-            lastModifiedAt: now.subtract(const Duration(days: 5)),
-            children: [
-              FileItem(id: 'f1v1c1', name: '第一章.txt', type: FileType.text,
-                parentId: 'f1v1', size: 12500, createdAt: now.subtract(const Duration(days: 30)),
-                lastModifiedAt: now.subtract(const Duration(hours: 2))),
-              FileItem(id: 'f1v1c2', name: '第二章.txt', type: FileType.text,
-                parentId: 'f1v1', size: 8900, createdAt: now.subtract(const Duration(days: 25)),
-                lastModifiedAt: now.subtract(const Duration(days: 1))),
-            ]),
-          FileItem(id: 'f1v2', name: '第二卷', type: FileType.folder,
-            parentId: 'f1', createdAt: now.subtract(const Duration(days: 20)),
-            lastModifiedAt: now.subtract(const Duration(days: 3)),
-            children: [
-              FileItem(id: 'f1v2c1', name: '第一章.txt', type: FileType.text,
-                parentId: 'f1v2', size: 15600, createdAt: now.subtract(const Duration(days: 20)),
-                lastModifiedAt: now.subtract(const Duration(hours: 5))),
-            ]),
-        ]),
-      FileItem(id: 'f2', name: '诗集草稿', type: FileType.book,
-        description: '灵感随笔', createdAt: now.subtract(const Duration(days: 14)),
-        lastModifiedAt: now.subtract(const Duration(days: 1)),
-        children: [
-          FileItem(id: 'f2c1', name: '正文.txt', type: FileType.text,
-            parentId: 'f2', size: 4200, createdAt: now.subtract(const Duration(days: 14)),
-            lastModifiedAt: now.subtract(const Duration(days: 1))),
-        ]),
-      FileItem(id: 'f3', name: '研究笔记', type: FileType.folder,
-        description: '资料整理', createdAt: now.subtract(const Duration(days: 60)),
-        lastModifiedAt: now.subtract(const Duration(days: 10)),
-        children: [
-          FileItem(id: 'f3c1', name: '参考文献.txt', type: FileType.text,
-            parentId: 'f3', size: 3200, createdAt: now.subtract(const Duration(days: 60)),
-            lastModifiedAt: now.subtract(const Duration(days: 10))),
-          FileItem(id: 'f3c2', name: '调查数据.txt', type: FileType.text,
-            parentId: 'f3', size: 7800, createdAt: now.subtract(const Duration(days: 45)),
-            lastModifiedAt: now.subtract(const Duration(days: 5))),
-        ]),
-      FileItem(id: 'f4', name: '写作技巧总结', type: FileType.text,
-        description: '个人心得', size: 5600, createdAt: now.subtract(const Duration(days: 7)),
-        lastModifiedAt: now.subtract(const Duration(days: 5))),
-    ];
-
-    _trashedFiles = [
-      FileItem(id: 't1', name: '被废弃的大纲.txt', type: FileType.text,
-        size: 800, createdAt: now.subtract(const Duration(days: 10)),
-        lastModifiedAt: now.subtract(const Duration(days: 5)),
-        deletedAt: now.subtract(const Duration(days: 3))),
-    ];
+  Future<void> _load() async {
+    try {
+      _rootDir = await FileSystemService.rootDir();
+      _currentDir ??= _rootDir;
+      final nodes = await FileSystemService.list(_currentDir!);
+      final trash = await FileSystemService.listTrash();
+      final tree = _viewMode == FileViewMode.tree
+          ? await FileSystemService.tree()
+          : const <FileItem>[];
+      if (!mounted) return;
+      setState(() {
+        _nodes = nodes;
+        _trash = trash;
+        _treeItems = tree;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      _toast('读取文件失败：$e');
+    }
   }
 
-  List<FileItem> get _filteredFiles {
-    var list = List<FileItem>.from(_allFiles);
+  void _toast(String msg) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  // ── 过滤 / 排序 / 统计 ──
+
+  List<FileNode> get _filteredNodes {
+    var list = List<FileNode>.from(_nodes);
     if (_searchQuery.isNotEmpty) {
-      list = list.where((f) => f.name.contains(_searchQuery) || f.description.contains(_searchQuery)).toList();
+      list = list.where((f) => f.name.contains(_searchQuery)).toList();
     }
     switch (_sortMode) {
-      case 'name': list.sort((a, b) => a.name.compareTo(b.name));
-      case 'date': list.sort((a, b) => b.lastModifiedAt.compareTo(a.lastModifiedAt));
-      case 'size': list.sort((a, b) => b.size.compareTo(a.size));
+      case 'name':
+        list.sort((a, b) {
+          if (a.isDirectory != b.isDirectory) return a.isDirectory ? -1 : 1;
+          return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+        });
+      case 'date':
+        list.sort((a, b) => b.modifiedAt.compareTo(a.modifiedAt));
+      case 'size':
+        list.sort((a, b) => b.size.compareTo(a.size));
     }
     return list;
   }
 
-  List<String> get _folderNames => _allFiles.where((f) => f.isFolder).map((f) => f.name).toList();
+  int get _folderCount => _nodes.where((f) => f.isDirectory).length;
+  int get _fileCount => _nodes.where((f) => !f.isDirectory).length;
+  int get _totalSize => _nodes.fold<int>(0, (s, f) => s + f.size);
 
-  int get _folderCount => _allFiles.where((f) => f.isFolder).length;
-  int get _textCount => _allFiles.where((f) => f.type == FileType.text).length + _countTexts(_allFiles);
-  int _countTexts(List<FileItem> items) {
-    int c = 0;
-    for (final item in items) {
-      if (item.type == FileType.text) c++;
-      c += _countTexts(item.children);
+  List<FileItem> get _trashItems => _trash
+      .map((e) => FileItem(
+            id: e.relativePath,
+            name: e.name,
+            type: e.isDirectory ? FileType.folder : FileType.text,
+            size: 0,
+            createdAt: e.deletedAt,
+            lastModifiedAt: e.deletedAt,
+            deletedAt: e.deletedAt,
+          ))
+      .toList();
+
+  FileNode? _nodeById(String id) {
+    for (final n in _nodes) {
+      if (n.relativePath == id) return n;
     }
-    return c;
-  }
-  int get _totalSize => _allFiles.fold<int>(0, (s, f) => s + _calcSize(f));
-  int _calcSize(FileItem item) {
-    int s = item.size;
-    for (final child in item.children) { s += _calcSize(child); }
-    return s;
+    return null;
   }
 
-  void _createFile(FileItem item) => setState(() => _allFiles.insert(0, item));
-  void _deleteFile(FileItem item) {
+  TrashEntry? _trashById(String id) {
+    for (final t in _trash) {
+      if (t.relativePath == id) return t;
+    }
+    return null;
+  }
+
+  // ── 导航 ──
+
+  Future<void> _enter(FileNode node) async {
+    if (!node.isDirectory) {
+      await _openFile(node);
+      return;
+    }
     setState(() {
-      _allFiles.removeWhere((f) => f.id == item.id);
-      _trashedFiles.add(item.copyWith(deletedAt: DateTime.now()));
+      _currentDir = node.path;
+      _selectedIds.clear();
+      _searchQuery = '';
     });
+    await _load();
   }
-  void _restoreFile(FileItem item) {
+
+  Future<void> _goBack() async {
+    if (_atRoot || _currentDir == null) return;
+    final sep = Platform.pathSeparator;
+    final index = _currentDir!.lastIndexOf(sep);
+    final parent = index <= _rootDir.length ? _rootDir : _currentDir!.substring(0, index);
     setState(() {
-      _trashedFiles.removeWhere((f) => f.id == item.id);
-      _allFiles.add(item.copyWith(deletedAt: null));
+      _currentDir = parent;
+      _selectedIds.clear();
+      _searchQuery = '';
     });
+    await _load();
   }
-  void _deleteForever(FileItem item) => setState(() => _trashedFiles.removeWhere((f) => f.id == item.id));
-  void _clearTrash() => setState(() => _trashedFiles.clear());
-  void _toggleBatchMode() => setState(() { _batchMode = !_batchMode; if (!_batchMode) _selectedIds.clear(); });
-  void _toggleSelection(String id) {
-    setState(() { if (_selectedIds.contains(id)) { _selectedIds.remove(id); } else { _selectedIds.add(id); } });
+
+  Future<void> _openFile(FileNode node) async {
+    if (node.isSystem) {
+      _toast('「${node.name}」是系统数据文件，请在对应的编辑模块里修改');
+      return;
+    }
+    if (node.isDirectory) return _enter(node);
+    // 普通文本交给系统默认程序打开（不在这里做富文本编辑）
+    final ok = await FileSystemService.openInExplorer(node);
+    if (!ok && mounted) _toast('无法打开：${node.name}');
   }
+
+  // ── 新建 ──
+
   void _showCreateDialog() {
-    showDialog(context: context, builder: (_) => CreateFileDialog(folders: _folderNames, onCreate: _createFile));
+    showDialog(
+      context: context,
+      builder: (_) => CreateFileDialog(
+        folders: _nodes.where((n) => n.isDirectory).map((n) => n.name).toList(),
+        onCreate: (item) => _create(item),
+      ),
+    );
   }
-  void _showContextMenu(FileItem item) {
+
+  Future<void> _create(FileItem draft) async {
+    final dir = _currentDir ?? _rootDir;
+    final ok = draft.type == FileType.folder
+        ? await FileSystemService.createFolder(dir, draft.name)
+        : await FileSystemService.createText(dir, draft.name);
+    if (!mounted) return;
+    if (!ok) {
+      _toast('创建失败：「${draft.name}」已存在或名字不可用');
+      return;
+    }
+    await _load();
+  }
+
+  // ── 改名 / 删除 ──
+
+  Future<void> _rename(FileNode node) async {
+    final ctrl = TextEditingController(text: node.name);
+    final newName = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('重命名'),
+        content: TextField(controller: ctrl, autofocus: true),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text('确定'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (newName == null || newName.isEmpty || newName == node.name) return;
+
+    // 系统文件改名要二次确认：它们和数据目录、模块读写是对应的
+    if (node.isSystem) {
+      final ok = await _confirm(
+        '「${node.name}」是系统数据文件',
+        '改名后软件将无法识别这个文件，相关内容会显示为空。确定要改名吗？',
+      );
+      if (!ok) return;
+    }
+
+    final done = await FileSystemService.rename(node, newName);
+    if (!mounted) return;
+    if (!done) {
+      _toast('改名失败：目标已存在或名字不可用');
+      return;
+    }
+    await _load();
+  }
+
+  Future<bool> _confirm(String title, String content) async {
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: Text(content),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+            child: const Text('确定'),
+          ),
+        ],
+      ),
+    );
+    return result ?? false;
+  }
+
+  Future<void> _delete(FileNode node) async {
+    if (node.isSystem) {
+      final ok = await _confirm(
+        '「${node.name}」是系统数据文件',
+        '删除后相关内容会显示为空，文件会进回收站。确定要删除吗？',
+      );
+      if (!ok) return;
+    }
+    final dest = await FileSystemService.moveToTrash(node);
+    if (!mounted) return;
+    if (dest == null) {
+      _toast('删除失败：文件可能已被占用');
+      return;
+    }
+    _toast('已移入回收站');
+    await _load();
+  }
+
+  Future<void> _restoreFile(FileItem item) async {
+    final entry = _trashById(item.id);
+    if (entry == null) return;
+    final ok = await FileSystemService.restore(entry);
+    if (!mounted) return;
+    if (!ok) _toast('恢复失败：原位置已有同名文件');
+    await _load();
+  }
+
+  Future<void> _deleteForever(FileItem item) async {
+    final entry = _trashById(item.id);
+    if (entry == null) return;
+    final ok = await _confirm('永久删除', '「${entry.name}」将被彻底删除，无法恢复。');
+    if (!ok) return;
+    await FileSystemService.deleteForever(entry);
+    if (!mounted) return;
+    await _load();
+  }
+
+  Future<void> _clearTrash() async {
+    final ok = await _confirm('清空回收站', '回收站里的所有文件将被彻底删除。');
+    if (!ok) return;
+    await FileSystemService.clearTrash();
+    if (!mounted) return;
+    await _load();
+  }
+
+  // ── 批量 ──
+
+  void _toggleBatchMode() => setState(() {
+        _batchMode = !_batchMode;
+        if (!_batchMode) _selectedIds.clear();
+      });
+
+  void _toggleSelection(String id) {
+    setState(() {
+      if (_selectedIds.contains(id)) {
+        _selectedIds.remove(id);
+      } else {
+        _selectedIds.add(id);
+      }
+    });
+  }
+
+  Future<void> _batchDelete() async {
+    final targets = _nodes.where((n) => _selectedIds.contains(n.relativePath)).toList();
+    var failed = 0;
+    for (final node in targets) {
+      final ok = await FileSystemService.moveToTrash(node);
+      if (ok == null) failed++;
+    }
+    if (!mounted) return;
+    if (failed > 0) _toast('$failed 项删除失败');
+    setState(() {
+      _selectedIds.clear();
+      _batchMode = false;
+    });
+    await _load();
+  }
+
+  // ── 右键菜单 ──
+
+  void _showContextMenu(FileNode node) {
     showDialog(
       context: context,
       builder: (ctx) => SimpleDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.lg)),
         contentPadding: EdgeInsets.zero,
-        children: (item.isFolder
-            ? [
-                _dialogOpt(Icons.folder_open, '打开', () { Navigator.pop(ctx); _openFile(item); }),
-                _dialogOpt(Icons.edit, '重命名', () { Navigator.pop(ctx); }),
-                _dialogOpt(Icons.delete_outline, '删除', () { Navigator.pop(ctx); _deleteFile(item); }),
-                _dialogOpt(Icons.download, '导出', () { Navigator.pop(ctx); }),
-                _dialogOpt(Icons.info_outline, '属性', () { Navigator.pop(ctx); }),
-              ]
-            : [
-                _dialogOpt(Icons.description, '打开', () { Navigator.pop(ctx); _openFile(item); }),
-                _dialogOpt(Icons.edit, '重命名', () { Navigator.pop(ctx); }),
-                _dialogOpt(Icons.delete_outline, '删除', () { Navigator.pop(ctx); _deleteFile(item); }),
-                _dialogOpt(Icons.download, '导出', () { Navigator.pop(ctx); }),
-                _dialogOpt(Icons.info_outline, '属性', () { Navigator.pop(ctx); }),
-              ]),
+        children: [
+          _dialogOpt(Icons.folder_open, node.isDirectory ? '打开' : '打开',
+              () { Navigator.pop(ctx); _enter(node); }),
+          _dialogOpt(Icons.edit, '重命名', () { Navigator.pop(ctx); _rename(node); }),
+          _dialogOpt(Icons.delete_outline, '删除', () { Navigator.pop(ctx); _delete(node); }),
+          _dialogOpt(Icons.folder_special, '在资源管理器中打开',
+              () { Navigator.pop(ctx); FileSystemService.openInExplorer(node); }),
+          _dialogOpt(Icons.info_outline, '属性', () { Navigator.pop(ctx); _showProps(node); }),
+        ],
       ),
     );
   }
 
-  Widget _dialogOpt(IconData icon, String label, VoidCallback onTap) {
-    return SimpleDialogOption(
-      onPressed: onTap,
-      child: Row(children: [Icon(icon, size: 20, color: AppColors.onSurfaceVariant), const SizedBox(width: 12),
-        Text(label, style: const TextStyle(fontFamily: 'Manrope', fontSize: 14, color: AppColors.onSurface))]),
+  void _showProps(FileNode node) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(node.name),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _propRow('类型', node.isBook ? '作品' : (node.isDirectory ? '文件夹' : '文本')),
+            _propRow('大小', formatFileSize(node.size)),
+            _propRow('修改时间', _fmtDate(node.modifiedAt)),
+            _propRow('位置', node.path),
+            if (node.isSystem) _propRow('说明', '系统数据文件，只读'),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('关闭')),
+        ],
+      ),
     );
   }
 
-  void _openFile(FileItem item) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('打开: ${item.name}')));
+  Widget _propRow(String label, String value) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          SizedBox(width: 64, child: Text(label, style: const TextStyle(fontSize: 12, color: AppColors.outline))),
+          Expanded(child: Text(value, style: const TextStyle(fontSize: 13, color: AppColors.onSurface))),
+        ]),
+      );
+
+  Widget _dialogOpt(IconData icon, String label, VoidCallback onTap) {
+    return SimpleDialogOption(
+      onPressed: onTap,
+      child: Row(children: [
+        Icon(icon, size: 20, color: AppColors.onSurfaceVariant),
+        const SizedBox(width: 12),
+        Text(label, style: const TextStyle(fontFamily: 'Manrope', fontSize: 14, color: AppColors.onSurface)),
+      ]),
+    );
   }
 
-  FileItem? get _lastModified {
-    if (_allFiles.isEmpty) return null;
-    var latest = _allFiles.first;
-    for (final f in _allFiles) {
-      if (f.lastModifiedAt.isAfter(latest.lastModifiedAt)) latest = f;
-    }
-    return latest;
-  }
+  // ── 构建 ──
 
   @override
   Widget build(BuildContext context) {
     final isDesktop = MediaQuery.of(context).size.width >= 768;
-    final last = _lastModified;
+    final last = _nodes.isEmpty
+        ? null
+        : _nodes.reduce((a, b) => a.modifiedAt.isAfter(b.modifiedAt) ? a : b);
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -219,14 +423,20 @@ class _FilesPageState extends State<FilesPage> {
         Expanded(
           child: Column(children: [
             FileTopBar(
-              allFiles: _allFiles, trashedFiles: _trashedFiles,
+              allFiles: _nodes.map((n) => n.toItem()).toList(),
+              trashedFiles: _trashItems,
               onSearch: (q) => setState(() => _searchQuery = q),
-              onRestore: _restoreFile, onDeleteForever: _deleteForever, onClearTrash: _clearTrash,
-              onToggleBatchMode: _toggleBatchMode, currentSort: _sortMode,
+              onRestore: _restoreFile,
+              onDeleteForever: _deleteForever,
+              onClearTrash: _clearTrash,
+              onToggleBatchMode: _toggleBatchMode,
+              currentSort: _sortMode,
               onSortChanged: (s) => setState(() => _sortMode = s),
-              onImportTap: () => ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('导入功能即将推出'))),
-              onOpenFile: _openFile,
+              onImportTap: () => _toast('导入功能还没接：选择外部文件需要系统文件对话框'),
+              onOpenFile: (item) {
+                final node = _nodeById(item.id);
+                if (node != null) _enter(node);
+              },
             ),
             Expanded(
               child: SingleChildScrollView(
@@ -244,12 +454,11 @@ class _FilesPageState extends State<FilesPage> {
               ),
             ),
             if (_batchMode) BatchActionBar(
-              selectedCount: _selectedIds.length, onCancel: _toggleBatchMode,
-              onGroupAction: () => ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('批量移动功能即将推出'))),
-              onExport: () => ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('批量导出功能即将推出'))),
-              onDelete: () { /* TODO */ },
+              selectedCount: _selectedIds.length,
+              onCancel: _toggleBatchMode,
+              onGroupAction: () => _toast('批量移动还没接'),
+              onExport: () => _toast('批量导出还没接'),
+              onDelete: _batchDelete,
             ),
             if (!isDesktop) _buildMobileNav(),
           ]),
@@ -258,31 +467,54 @@ class _FilesPageState extends State<FilesPage> {
     );
   }
 
-  Widget _buildHeader(FileItem? last) {
+  Widget _buildHeader(FileNode? last) {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-        const Expanded(
-          child: Text('管理你的文件',
-            style: TextStyle(fontFamily: 'Manrope', fontSize: 40, fontWeight: FontWeight.w700,
-                height: 48 / 40, letterSpacing: -0.8, color: AppColors.onBackground)),
+        if (!_atRoot)
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: IconButton(
+              onPressed: _goBack,
+              icon: const Icon(Icons.arrow_back, size: 24),
+              splashRadius: 20,
+              color: AppColors.onSurfaceVariant,
+              tooltip: '返回上一级',
+            ),
+          ),
+        Expanded(
+          child: Text(
+            _atRoot ? '管理你的文件' : _currentName,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontFamily: 'Manrope',
+              fontSize: 40,
+              fontWeight: FontWeight.w700,
+              height: 48 / 40,
+              letterSpacing: -0.8,
+              color: AppColors.onBackground,
+            ),
+          ),
         ),
         if (last != null) ...[
           Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
             const Text('上次修改',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, letterSpacing: 0.72, color: AppColors.outline)),
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, letterSpacing: 0.72, color: AppColors.outline)),
             const SizedBox(height: 2),
             Text(last.name,
-              style: const TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: AppColors.onSurfaceVariant)),
+                style: const TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: AppColors.onSurfaceVariant)),
           ]),
           const SizedBox(width: 16),
         ],
-        SizedBox(height: 40,
+        SizedBox(
+          height: 40,
           child: FilledButton.icon(
             onPressed: _showCreateDialog,
             icon: const Icon(Icons.add, size: 20),
             label: const Text('新建文件'),
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.primary, foregroundColor: Colors.white,
+              backgroundColor: AppColors.primary,
+              foregroundColor: Colors.white,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.pill)),
               textStyle: const TextStyle(fontFamily: 'Manrope', fontSize: 15, fontWeight: FontWeight.w600),
               padding: const EdgeInsets.symmetric(horizontal: 32),
@@ -291,13 +523,20 @@ class _FilesPageState extends State<FilesPage> {
         ),
         const SizedBox(width: 8),
         IconButton(
-          onPressed: () => setState(() {
-            _viewMode = FileViewMode.values[(_viewMode.index + 1) % FileViewMode.values.length];
-          }),
-          icon: Icon(_viewMode == FileViewMode.list ? Icons.view_list
-              : _viewMode == FileViewMode.grid ? Icons.grid_view : Icons.account_tree,
-            size: 22),
-          splashRadius: 20, color: AppColors.onSurfaceVariant,
+          onPressed: () async {
+            setState(() {
+              _viewMode = FileViewMode.values[(_viewMode.index + 1) % FileViewMode.values.length];
+            });
+            if (_viewMode == FileViewMode.tree) await _load();
+          },
+          icon: Icon(_viewMode == FileViewMode.list
+              ? Icons.view_list
+              : _viewMode == FileViewMode.grid
+                  ? Icons.grid_view
+                  : Icons.account_tree,
+              size: 22),
+          splashRadius: 20,
+          color: AppColors.onSurfaceVariant,
           tooltip: _viewMode == FileViewMode.list ? '列表' : _viewMode == FileViewMode.grid ? '网格' : '树状',
         ),
       ]),
@@ -307,15 +546,15 @@ class _FilesPageState extends State<FilesPage> {
         _buildDivider(),
         _buildStat('文件夹', '$_folderCount'),
         _buildDivider(),
-        _buildStat('文本', '$_textCount'),
+        _buildStat('文本', '$_fileCount'),
       ]),
     ]);
   }
 
   Widget _buildStat(String label, String value) {
     return Row(mainAxisSize: MainAxisSize.min, children: [
-      Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600,
-          letterSpacing: 0.72, color: AppColors.outline)),
+      Text(label,
+          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, letterSpacing: 0.72, color: AppColors.outline)),
       const SizedBox(width: 8),
       Text(value, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.primary)),
     ]);
@@ -324,71 +563,102 @@ class _FilesPageState extends State<FilesPage> {
   Widget _buildDivider() => const SizedBox(height: 12, child: VerticalDivider(width: 1, color: AppColors.outlineVariant));
 
   Widget _buildContent() {
-    final files = _filteredFiles;
-    if (_viewMode == FileViewMode.list) return _buildListView(files);
-    if (_viewMode == FileViewMode.tree) return _buildTreeView(files);
-    return _buildGridView(files);
+    if (_viewMode == FileViewMode.tree) return _buildTreeView();
+    final nodes = _filteredNodes;
+    if (nodes.isEmpty && _searchQuery.isEmpty) return _buildEmpty();
+    if (_viewMode == FileViewMode.list) return _buildListView(nodes);
+    return _buildGridView(nodes);
   }
 
-  Widget _buildGridView(List<FileItem> files) {
+  Widget _buildEmpty() {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 64),
+      alignment: Alignment.center,
+      child: Column(children: [
+        Icon(Icons.folder_open, size: 48, color: AppColors.outline.withAlpha(60)),
+        const SizedBox(height: 8),
+        Text(_atRoot ? '还没有作品，去书架新建一部试试' : '这个文件夹是空的',
+            style: const TextStyle(fontSize: 13, color: AppColors.outline)),
+      ]),
+    );
+  }
+
+  Widget _buildGridView(List<FileNode> nodes) {
     return GridView.builder(
-      shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 4, mainAxisSpacing: AppSpacing.gridGutter,
-        crossAxisSpacing: AppSpacing.gridGutter, childAspectRatio: 0.65,
+        crossAxisCount: 4,
+        mainAxisSpacing: AppSpacing.gridGutter,
+        crossAxisSpacing: AppSpacing.gridGutter,
+        childAspectRatio: 0.65,
       ),
-      itemCount: files.length + 1,
+      itemCount: nodes.length + 1,
       itemBuilder: (ctx, i) {
-        if (i == files.length) return CreateNewFileGridCard(onTap: _showCreateDialog);
-        final f = files[i];
+        if (i == nodes.length) return CreateNewFileGridCard(onTap: _showCreateDialog);
+        final n = nodes[i];
+        final item = n.toItem();
         return FileGridCard(
-          item: f, batchMode: _batchMode,
-          selected: _selectedIds.contains(f.id),
-          onSelectToggle: () => _toggleSelection(f.id),
-          onTap: () => _openFile(f),
-          onDoubleTap: () => _openFile(f),
-          onLongPress: () => _showContextMenu(f),
+          item: item,
+          batchMode: _batchMode,
+          selected: _selectedIds.contains(n.relativePath),
+          onSelectToggle: () => _toggleSelection(n.relativePath),
+          onTap: () => _enter(n),
+          onDoubleTap: () => _enter(n),
+          onLongPress: () => _showContextMenu(n),
         );
       },
     );
   }
 
-  Widget _buildListView(List<FileItem> files) {
+  Widget _buildListView(List<FileNode> nodes) {
     return Column(children: [
-      ...files.map((f) => Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: FileListRow(
-          item: f, batchMode: _batchMode,
-          selected: _selectedIds.contains(f.id),
-          onSelectToggle: () => _toggleSelection(f.id),
-          onTap: () => _openFile(f),
-          onDoubleTap: () => _openFile(f),
-          onLongPress: () => _showContextMenu(f),
-        ),
-      )),
+      ...nodes.map((n) => Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: FileListRow(
+              item: n.toItem(),
+              batchMode: _batchMode,
+              selected: _selectedIds.contains(n.relativePath),
+              onSelectToggle: () => _toggleSelection(n.relativePath),
+              onTap: () => _enter(n),
+              onDoubleTap: () => _enter(n),
+              onLongPress: () => _showContextMenu(n),
+            ),
+          )),
       CreateNewFileListRow(onTap: _showCreateDialog),
     ]);
   }
 
-  Widget _buildTreeView(List<FileItem> files) {
-    return Column(
-      children: files.map((f) => FileTreeNode(
-        item: f, depth: 0, batchMode: _batchMode,
-        selected: _selectedIds.contains(f.id),
-        onSelectToggle: () => _toggleSelection(f.id),
-        onTap: () => _openFile(f),
-        onLongPress: () => _showContextMenu(f),
-      )).toList(),
-    );
+  Widget _buildTreeView() {
+    if (_treeItems.isEmpty) return _buildEmpty();
+    return Column(children: [
+      ..._treeItems.map((item) => FileTreeNode(
+            item: item,
+            depth: 0,
+            batchMode: _batchMode,
+            selected: _selectedIds.contains(item.id),
+            onSelectToggle: () => _toggleSelection(item.id),
+            onTap: () {
+              final node = _nodeById(item.id);
+              if (node != null && node.isDirectory) _enter(node);
+            },
+            onLongPress: () {
+              final node = _nodeById(item.id);
+              if (node != null) _showContextMenu(node);
+            },
+          )),
+    ]);
   }
 
   Widget _buildMobileNav() {
     return Container(
       height: 64,
-      decoration: BoxDecoration(color: AppColors.background,
+      decoration: BoxDecoration(
+        color: AppColors.background,
         border: const Border(top: BorderSide(color: AppColors.outlineVariant)),
         borderRadius: const BorderRadius.vertical(top: Radius.circular(AppRadius.xl)),
-        boxShadow: [BoxShadow(color: Colors.black.withAlpha(8), blurRadius: 16, offset: const Offset(0, -2))]),
+        boxShadow: [BoxShadow(color: Colors.black.withAlpha(8), blurRadius: 16, offset: const Offset(0, -2))],
+      ),
       child: Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
         _mobileItem(Icons.edit, '写作', false, widget.onNavigateToWriting),
         _mobileItem(Icons.add_circle, '新建', false, _showCreateDialog),
@@ -405,10 +675,16 @@ class _FilesPageState extends State<FilesPage> {
       child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
         Icon(icon, size: 22, color: active ? AppColors.primary : AppColors.onSurfaceVariant),
         const SizedBox(height: 4),
-        Text(label, style: TextStyle(fontSize: 10,
-          fontWeight: active ? FontWeight.w600 : FontWeight.w400,
-          color: active ? AppColors.primary : AppColors.onSurfaceVariant)),
+        Text(label,
+            style: TextStyle(
+                fontSize: 10,
+                fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                color: active ? AppColors.primary : AppColors.onSurfaceVariant)),
       ]),
     );
   }
+
+  String _fmtDate(DateTime t) =>
+      '${t.year}-${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')} '
+      '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
 }

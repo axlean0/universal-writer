@@ -22,3 +22,29 @@ Future<List<String>> listSubDirectories(String path) async => const [];
 Future<bool> deleteDirectory(String path) async => false;
 
 Future<bool> moveDirectory(String from, String to) async => false;
+
+// ── 文件界面用到的能力（Web 端全部降级为空实现）──
+
+class FsEntry {
+  final String name;
+  final bool isDirectory;
+  final int size;
+  final DateTime modifiedAt;
+
+  const FsEntry({
+    required this.name,
+    required this.isDirectory,
+    required this.size,
+    required this.modifiedAt,
+  });
+}
+
+Future<List<FsEntry>> listDirectory(String path) async => const [];
+
+Future<bool> renamePath(String from, String to) async => false;
+
+Future<bool> deletePath(String path) async => false;
+
+Future<bool> createTextFile(String path, String content) async => false;
+
+Future<bool> openInSystemFileManager(String path) async => false;

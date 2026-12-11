@@ -135,3 +135,95 @@ Future<bool> moveDirectory(String from, String to) async {
   await src.rename(to);
   return true;
 }
+
+// ── 文件界面用到的能力 ──
+
+/// 目录里的一项。
+class FsEntry {
+  final String name;
+  final bool isDirectory;
+  final int size;
+  final DateTime modifiedAt;
+
+  const FsEntry({
+    required this.name,
+    required this.isDirectory,
+    required this.size,
+    required this.modifiedAt,
+  });
+}
+
+/// 列出目录内容（不递归）。目录不存在时返回空表。
+Future<List<FsEntry>> listDirectory(String path) async {
+  final dir = Directory(path);
+  if (!await dir.exists()) return const [];
+
+  final entries = <FsEntry>[];
+  await for (final item in dir.list(followLinks: false)) {
+    final stat = await item.stat();
+    final name = item.path.split(Platform.pathSeparator).last;
+    entries.add(FsEntry(
+      name: name,
+      isDirectory: stat.type == FileSystemEntityType.directory,
+      size: stat.type == FileSystemEntityType.directory ? 0 : stat.size,
+      modifiedAt: stat.modified,
+    ));
+  }
+  return entries;
+}
+
+/// 删除文件或目录（通用）。
+Future<bool> deletePath(String path) async {
+  final file = File(path);
+  if (await file.exists()) {
+    await file.delete();
+    return true;
+  }
+  final dir = Directory(path);
+  if (await dir.exists()) {
+    await dir.delete(recursive: true);
+    return true;
+  }
+  return false;
+}
+
+/// 重命名 / 移动文件或目录（两者通用）。
+Future<bool> renamePath(String from, String to) async {
+  if (!await pathExists(from)) return false;
+  if (await pathExists(to)) return false; // 不覆盖已有对象
+  final parent = Directory(File(to).parent.path);
+  if (!await parent.exists()) await parent.create(recursive: true);
+  await Directory(from).exists()
+      ? await Directory(from).rename(to)
+      : await File(from).rename(to);
+  return true;
+}
+
+/// 新建文本文件。已存在时返回 false，不覆盖。
+Future<bool> createTextFile(String path, String content) async {
+  final file = File(path);
+  if (await file.exists()) return false;
+  final parent = file.parent;
+  if (!await parent.exists()) await parent.create(recursive: true);
+  await file.writeAsString(content, flush: true);
+  return true;
+}
+
+/// 在系统资源管理器里定位/打开。Windows 上 explorer.exe 即使成功也可能返回非 0，按启动成功算。
+Future<bool> openInSystemFileManager(String path) async {
+  try {
+    if (Platform.isWindows) {
+      await Process.run('explorer.exe', [path]);
+      return true;
+    }
+    if (Platform.isMacOS) {
+      await Process.run('open', [path]);
+      return true;
+    }
+    await Process.run('xdg-open', [path]);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
