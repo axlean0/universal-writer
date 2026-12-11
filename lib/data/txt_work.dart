@@ -21,11 +21,14 @@ class ParsedWork {
 const _cnNum = '0-9一二三四五六七八九十百千零两';
 
 final _chapterRe = RegExp(
-  r'^\s*(第[' + _cnNum + r']+[章节回][^\n]{0,30}|楔子[^\n]{0,20}|序章[^\n]{0,20}|序言[^\n]{0,20}|引言[^\n]{0,20}|尾声[^\n]{0,20}|后记[^\n]{0,20}|番外[^\n]{0,20})\s*$',
+  '^\\s*(第[$_cnNum]+[章节回][^\\n]{0,30}'
+  '|楔子[^\\n]{0,20}|序章[^\\n]{0,20}|序言[^\\n]{0,20}|序[^\\n]{0,10}'
+  '|前言[^\\n]{0,20}|自序[^\\n]{0,20}|引言[^\\n]{0,20}'
+  '|尾声[^\\n]{0,20}|后记[^\\n]{0,20}|番外[^\\n]{0,20})\\s*\$',
 );
 
 final _volumeRe = RegExp(
-  r'^\s*(第[' + _cnNum + r']+卷[^\n]{0,20}|卷[' + _cnNum + r']+[^\n]{0,20})\s*$',
+  '^\\s*(第[$_cnNum]+卷[^\\n]{0,20}|卷[$_cnNum]+[^\\n]{0,20})\\s*\$',
 );
 
 /// 解析纯文本。[fallbackTitle] 用在「整篇当一章」的情况下。
@@ -41,12 +44,17 @@ ParsedWork parseTxtWork(String raw, String fallbackTitle) {
   var pendingVolumeTitle = '';
   var buffer = <String>[];
 
+  // 正文开始之前的那段（作者/简介/状态之类的信息块）单独归到「前言」
   void flushChapter() {
-    if (currentTitle.isEmpty && buffer.join().trim().isEmpty) return;
     final body = buffer.join('\n').trim();
+    if (currentTitle.isEmpty && body.isEmpty) return;
+    var title = currentTitle;
+    if (title.isEmpty) {
+      title = currentVolume.isEmpty && volumes.isEmpty ? '前言' : fallbackTitle;
+    }
     currentVolume.add(Chapter(
       id: '',
-      title: currentTitle.isEmpty ? fallbackTitle : currentTitle,
+      title: title,
       body: body,
       order: currentVolume.length,
     ));
@@ -82,6 +90,13 @@ ParsedWork parseTxtWork(String raw, String fallbackTitle) {
     buffer.add(line);
   }
   flushVolume(pendingVolumeTitle);
+
+  // 整篇没有任何标题时，不要叫「前言」，用书名当唯一一章的标题
+  if (volumes.length == 1 &&
+      volumes.first.chapters.length == 1 &&
+      volumes.first.chapters.first.title == '前言') {
+    volumes.first.chapters[0].title = fallbackTitle;
+  }
 
   if (volumes.isEmpty) {
     // 一个标题都没认出来：整篇一章

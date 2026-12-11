@@ -21,7 +21,15 @@ import 'editor_controller.dart';
 
 class EditorShell extends StatefulWidget {
   final String bookId;
-  const EditorShell({super.key, required this.bookId});
+
+  /// 打开时停在哪个模式（从文件界面双击 剧作.json / 卡片.json 进来时用）。
+  final EditorPaneMode initialMode;
+
+  const EditorShell({
+    super.key,
+    required this.bookId,
+    this.initialMode = EditorPaneMode.bodyOutline,
+  });
 
   @override
   State<EditorShell> createState() => _EditorShellState();
@@ -234,6 +242,7 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
       final first =
           EditorRepository.i.current.volumes.firstOrNull?.chapters.firstOrNull;
       if (first != null) _c.activeChapterId = first.id;
+      _c.setMode(widget.initialMode);
     }
     _c.startClock();
   }

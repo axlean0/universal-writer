@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../models/file_item.dart';
 import '../data/document_store.dart';
+import '../data/project_storage.dart';
 import '../data/file_system_service.dart';
 import '../data/import_bridge.dart';
 import '../data/io_adapter.dart' show joinPath;
@@ -13,6 +14,7 @@ import '../widgets/file_top_bar.dart';
 import '../widgets/file_card.dart';
 import '../widgets/create_file_dialog.dart';
 import '../widgets/batch_bar.dart';
+import 'editor/editor_controller.dart';
 import 'editor/editor_shell.dart';
 
 enum FileViewMode { list, grid, tree }
@@ -249,26 +251,62 @@ class _FilesPageState extends State<FilesPage> {
   // ── 导航 ──
 
   Future<void> _enter(FileNode node) async {
-    // 作品文件夹：双击直接在写作界面打开
-    if (node.isDirectory && node.isBook) {
+    // 文件夹（包括作品文件夹）：双击就是「进去」
+    if (node.isDirectory) {
+      setState(() {
+        _currentDir = node.path;
+        _selectedIds.clear();
+        _searchQuery = '';
+      });
+      await _load();
+      return;
+    }
+    // 根目录下的 txt 是「还没升级的作品」，双击进写作界面
+    if (_isTxtWork(node)) {
       await _openAsWork(node);
       return;
     }
-    if (!node.isDirectory) {
-      // 根目录下的 txt 就是「还没升级的作品」，双击进写作界面
-      if (_isTxtWork(node)) {
-        await _openAsWork(node);
-        return;
-      }
-      await _openFile(node);
+    // 正文 / 剧作 / 卡片：双击打开写作界面里的对应模式
+    final mode = _editorModeFor(node);
+    if (mode != null) {
+      await _openBookAt(node, mode);
       return;
     }
-    setState(() {
-      _currentDir = node.path;
-      _selectedIds.clear();
-      _searchQuery = '';
-    });
-    await _load();
+    await _openFile(node);
+  }
+
+  /// 三个数据文件分别在写作界面的哪个模式打开。
+  EditorPaneMode? _editorModeFor(FileNode node) {
+    if (node.isDirectory) return null;
+    switch (node.name) {
+      case ProjectStorage.fileBody:
+        return EditorPaneMode.bodyOutline;
+      case ProjectStorage.fileDrama:
+        return EditorPaneMode.dramaOutline;
+      case ProjectStorage.fileCards:
+        return EditorPaneMode.dramaCard;
+      default:
+        return null;
+    }
+  }
+
+  /// 打开这个文件所属的作品，并停在指定模式。
+  Future<void> _openBookAt(FileNode node, EditorPaneMode mode) async {
+    final sep = Platform.pathSeparator;
+    final dir = node.path.substring(0, node.path.lastIndexOf(sep));
+    await DocumentStore.i.openBook(dir, dir: dir);
+    if (!mounted) return;
+    final err = DocumentStore.i.lastError;
+    if (err != null) {
+      _toast(err);
+      return;
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => EditorShell(bookId: dir, initialMode: mode),
+      ),
+    );
+    if (mounted) await _load();
   }
 
   /// `作品/` 根目录下的 txt 才算未升级的作品。
@@ -283,7 +321,8 @@ class _FilesPageState extends State<FilesPage> {
   /// 在写作界面打开：作品文件夹或未升级的 txt。
   Future<void> _openAsWork(FileNode node) async {
     if (node.isDirectory) {
-      await DocumentStore.i.openBook(node.relativePath, dir: node.path);
+      final name = node.path.split(Platform.pathSeparator).last;
+      await DocumentStore.i.openBook(name, dir: node.path);
     } else {
       final title = node.name.substring(0, node.name.length - 4);
       await DocumentStore.i.openTxtWork(node.path, title);

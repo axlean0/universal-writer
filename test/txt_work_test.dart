@@ -70,6 +70,32 @@ void main() {
     expect(parsed.volumes.single.chapters.first.title, '第一章 开始');
   });
 
+  test('正文前的信息块归到「前言」，不算成第一章', () {
+    const raw = '''
+玄鉴仙族
+作者:季越人
+内容简介:一个少年……
+第一章 出发
+他走了。
+''';
+    final parsed = parseTxtWork(raw, '玄鉴仙族');
+    final chapters = parsed.volumes.single.chapters;
+    expect(chapters.first.title, '前言');
+    expect(chapters.first.body, contains('作者:季越人'));
+    expect(chapters[1].title, '第一章 出发');
+  });
+
+  test('显式写了「前言」标题时用它', () {
+    const raw = '''
+前言
+写在前面的话。
+第一章 开始
+正文。
+''';
+    final parsed = parseTxtWork(raw, '书');
+    expect(parsed.volumes.single.chapters.first.title, '前言');
+  });
+
   test('中文数字章号也能认（第一百二十三章）', () {
     const raw = '''
 第一百二十三章 终局
