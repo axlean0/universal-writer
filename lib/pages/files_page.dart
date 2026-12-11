@@ -407,6 +407,19 @@ class _FilesPageState extends State<FilesPage> {
         if (!_batchMode) _selectedIds.clear();
       });
 
+  /// 单击只选中（高亮），不打开；双击才进入。
+  void _selectOnly(FileNode node) {
+    if (_batchMode) {
+      _toggleSelection(node.relativePath);
+      return;
+    }
+    setState(() {
+      _selectedIds
+        ..clear()
+        ..add(node.relativePath);
+    });
+  }
+
   void _toggleSelection(String id) {
     setState(() {
       if (_selectedIds.contains(id)) {
@@ -674,7 +687,7 @@ class _FilesPageState extends State<FilesPage> {
           batchMode: _batchMode,
           selected: _selectedIds.contains(n.relativePath),
           onSelectToggle: () => _toggleSelection(n.relativePath),
-          onTap: () => _enter(n),
+          onTap: () => _selectOnly(n),
           onDoubleTap: () => _enter(n),
           onLongPress: () => _showContextMenu(n),
         );
@@ -691,7 +704,7 @@ class _FilesPageState extends State<FilesPage> {
               batchMode: _batchMode,
               selected: _selectedIds.contains(n.relativePath),
               onSelectToggle: () => _toggleSelection(n.relativePath),
-              onTap: () => _enter(n),
+              onTap: () => _selectOnly(n),
               onDoubleTap: () => _enter(n),
               onLongPress: () => _showContextMenu(n),
             ),

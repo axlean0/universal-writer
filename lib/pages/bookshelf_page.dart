@@ -41,6 +41,9 @@ class _BookshelfPageState extends State<BookshelfPage> {
   final Set<String> _selectedIds = {};
   String _searchQuery = '';
 
+  /// 单击选中的作品（只高亮），双击才进入作品。
+  String? _focusedId;
+
   int get _totalWords => _books.fold(0, (sum, b) => sum + b.wordCount);
   int get _todayWords => 1240;
   int get _streakDays => 8;
@@ -434,9 +437,10 @@ class _BookshelfPageState extends State<BookshelfPage> {
             padding: const EdgeInsets.only(bottom: 16),
             child: BookCardHorizontal(
               book: book, batchMode: _batchMode,
-              selected: _selectedIds.contains(book.id),
+              selected: _batchMode ? _selectedIds.contains(book.id) : _focusedId == book.id,
               onSelectToggle: () => _toggleSelection(book.id),
-              onTap: () => _openBook(book),
+              onTap: () => setState(() => _focusedId = book.id),
+              onDoubleTap: () => _openBook(book),
               onLongPress: () => _showBookDetail(book),
             ),
           )),
@@ -460,9 +464,10 @@ class _BookshelfPageState extends State<BookshelfPage> {
         final book = books[index];
         return BookCard(
           book: book, batchMode: _batchMode,
-          selected: _selectedIds.contains(book.id),
+          selected: _batchMode ? _selectedIds.contains(book.id) : _focusedId == book.id,
           onSelectToggle: () => _toggleSelection(book.id),
-          onTap: () => _openBook(book),
+          onTap: () => setState(() => _focusedId = book.id),
+              onDoubleTap: () => _openBook(book),
           onLongPress: () => _showBookDetail(book),
         );
       },
@@ -493,9 +498,10 @@ class _BookshelfPageState extends State<BookshelfPage> {
               final book = entry.value[index];
               return BookCard(
                 book: book, batchMode: _batchMode,
-                selected: _selectedIds.contains(book.id),
+                selected: _batchMode ? _selectedIds.contains(book.id) : _focusedId == book.id,
                 onSelectToggle: () => _toggleSelection(book.id),
-                onTap: () => _openBook(book),
+                onTap: () => setState(() => _focusedId = book.id),
+              onDoubleTap: () => _openBook(book),
                 onLongPress: () => _showBookDetail(book),
               );
             },

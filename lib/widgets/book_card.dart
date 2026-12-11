@@ -7,6 +7,7 @@ import '../models/book.dart';
 class BookCard extends StatelessWidget {
   final Book book;
   final VoidCallback? onTap;
+  final VoidCallback? onDoubleTap;
   final VoidCallback? onLongPress;
   final bool batchMode;
   final bool selected;
@@ -16,6 +17,7 @@ class BookCard extends StatelessWidget {
     super.key,
     required this.book,
     this.onTap,
+    this.onDoubleTap,
     this.onLongPress,
     this.batchMode = false,
     this.selected = false,
@@ -32,6 +34,7 @@ class BookCard extends StatelessWidget {
       },
       child: GestureDetector(
         onTap: batchMode ? onSelectToggle : onTap,
+        onDoubleTap: batchMode ? null : onDoubleTap,
         onLongPress: onLongPress,
         child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -181,6 +184,7 @@ class BookCard extends StatelessWidget {
 class BookCardHorizontal extends StatelessWidget {
   final Book book;
   final VoidCallback? onTap;
+  final VoidCallback? onDoubleTap;
   final VoidCallback? onLongPress;
   final bool batchMode;
   final bool selected;
@@ -190,6 +194,7 @@ class BookCardHorizontal extends StatelessWidget {
     super.key,
     required this.book,
     this.onTap,
+    this.onDoubleTap,
     this.onLongPress,
     this.batchMode = false,
     this.selected = false,
@@ -206,6 +211,7 @@ class BookCardHorizontal extends StatelessWidget {
       },
       child: GestureDetector(
         onTap: batchMode ? onSelectToggle : onTap,
+        onDoubleTap: batchMode ? null : onDoubleTap,
         onLongPress: onLongPress,
         child: Container(
           padding: const EdgeInsets.all(16),
