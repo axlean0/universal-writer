@@ -58,12 +58,34 @@ class TrashEntry {
 class BookIndex {
   BookIndex._();
 
+  /// 书架扫描结果缓存，避免每次切界面都重扫磁盘（8MB 的 txt 重扫一次很慢）。
+  static List<BookEntry>? _cache;
+  static DateTime _cacheAt = DateTime.fromMillisecondsSinceEpoch(0);
+  static const _cacheTtl = Duration(seconds: 20);
+
+  /// 上一次扫描的结果（可能为空）。界面切换时先用它占位，避免空白闪一下。
+  static List<BookEntry>? get cacheSnapshot => _cache;
+
+  /// 数据变了（新建 / 改名 / 删除 / 保存）之后调用，下次扫描重新读盘。
+  /// 字数缓存不清：它按文件大小和修改时间判断，文件没变就不会重算。
+  static void invalidate() {
+    _cache = null;
+  }
+
+  /// 每个 txt 的字数缓存：文件没变就不重算。
+  static final Map<String, ({int size, int modified, int words})> _wordCountCache = {};
+
   // ── 扫描 ──
 
   /// 扫描全部作品。读不出 / 解析失败的作品会被跳过，不影响其它作品上架。
   ///
   /// 作品有两种：已升级的作品文件夹，和 `作品/` 根目录下还没升级的 txt。
-  static Future<List<BookEntry>> scan() async {
+  static Future<List<BookEntry>> scan({bool force = false}) async {
+    if (!force &&
+        _cache != null &&
+        DateTime.now().difference(_cacheAt) < _cacheTtl) {
+      return _cache!;
+    }
     final root = await ProjectStorage.booksRoot();
     final entries = <BookEntry>[];
 
@@ -81,7 +103,7 @@ class BookIndex {
       final path = joinPath(root, row.name);
       final title = row.name.substring(0, row.name.length - 4);
       // 大文件也照算（8MB 的小说很正常），算不动只是慢一点
-      final words = await _countFileWords(path);
+      final words = await _countFileWords(path, row.size, row.modifiedAt.millisecondsSinceEpoch);
       entries.add(BookEntry(
         dir: '',
         txtPath: path,
@@ -96,15 +118,22 @@ class BookIndex {
       ));
     }
 
+    _cache = entries;
+    _cacheAt = DateTime.now();
     return entries;
   }
 
   /// 未升级的 txt 也把字数算出来，书架上才不是 0。
   /// 编码不认识（GBK 等）时先按 0 显示，不阻塞书架。
-  static Future<int> _countFileWords(String path) async {
+  static Future<int> _countFileWords(String path, int size, int modified) async {
+    final cached = _wordCountCache[path];
+    if (cached != null && cached.size == size && cached.modified == modified) {
+      return cached.words;
+    }
     final raw = await readTextFileLenient(path);
-    if (raw == null) return 0;
-    return countWords(raw);
+    final words = raw == null ? 0 : countWords(raw);
+    _wordCountCache[path] = (size: size, modified: modified, words: words);
+    return words;
   }
 
   /// 扫描回收站。结构：`<数据根>/_回收站/<时间戳>/<编码后的相对路径>`
@@ -212,6 +241,7 @@ class BookIndex {
       const <Card>[],
     );
 
+    invalidate();
     return BookEntry(
       dir: dir,
       book: Book(
@@ -249,6 +279,7 @@ class BookIndex {
 
     final ok = await ProjectStorage.forDirectory(dir).renameTitle(trimmed);
     if (!ok) return null;
+    invalidate();
     return BookEntry(book: entry.book.copyWith(title: trimmed), dir: dir);
   }
 
@@ -270,6 +301,7 @@ class BookIndex {
     final dest = joinPath(stampDir, Uri.encodeComponent(relative));
     if (await pathExists(dest)) return null;
     final ok = await moveDirectory(src, dest);
+    if (ok) invalidate();
     return ok ? dest : null;
   }
 
@@ -283,12 +315,14 @@ class BookIndex {
         await renamePath(entry.trashPath, target);
     if (!ok) return false;
     await _pruneEmptyStampDir(entry.trashPath);
+    invalidate();
     return true;
   }
 
   static Future<bool> deleteForever(TrashEntry entry) async {
     final ok = await deletePath(entry.trashPath);
     await _pruneEmptyStampDir(entry.trashPath);
+    invalidate();
     return ok;
   }
 

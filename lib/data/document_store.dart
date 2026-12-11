@@ -12,6 +12,7 @@ import 'package:flutter/foundation.dart';
 
 import '../models/card_model.dart';
 import '../models/editor_models.dart';
+import 'book_index.dart';
 import 'command_stack.dart';
 import 'demo_seed.dart';
 import 'document_commands.dart';
@@ -85,7 +86,8 @@ class DocumentStore extends ChangeNotifier {
   Future<void> openTxtWork(String path, String title) async {
     await closeBook();
 
-    final raw = await readTextFile(path);
+    // 这里必须用宽容读取：中文 txt 大多是 GBK，严格 UTF-8 会直接抛异常
+    final raw = await readTextFileLenient(path);
     if (raw == null) {
       _lastError = '读取文件失败：$title';
       notifyListeners();
@@ -260,6 +262,8 @@ class DocumentStore extends ChangeNotifier {
       await storage.save(book, _cards);
       _dirty = false;
       _lastError = null;
+      // 书架缓存作废：回到书架时字数、修改时间要重新读
+      BookIndex.invalidate();
       notifyListeners();
       // 记一笔当日产出，统计界面靠它算趋势（失败不影响保存）
       final totalWords = book.volumes.fold<int>(

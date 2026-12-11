@@ -75,7 +75,7 @@ class _BookshelfPageState extends State<BookshelfPage> {
   }
 
   /// 书架数据全部来自磁盘：每次进入书架都重新扫描，不在内存里留第二份真源。
-  Future<void> _load() async {
+  Future<void> _load({bool force = false}) async {
     try {
       await DemoSeed.seedIfFirstRun();
       if (!_migrated) {
@@ -83,7 +83,7 @@ class _BookshelfPageState extends State<BookshelfPage> {
         final moved = await BookIndex.migrate();
         if (moved.isNotEmpty) debugPrint('[迁移] ${moved.join('；')}');
       }
-      final entries = await BookIndex.scan();
+      final entries = await BookIndex.scan(force: force);
       final trash = await BookIndex.scanTrash();
       if (!mounted) return;
       setState(() {
@@ -120,7 +120,8 @@ class _BookshelfPageState extends State<BookshelfPage> {
         type: draft.type,
       );
       if (!mounted) return;
-      await _load();
+      BookIndex.invalidate();
+      await _load(force: true);
       if (!mounted) return;
       setState(() => _sortMode = SortMode.nameAsc);
       debugPrint('[书架] 新建作品：${created.book.title}');
@@ -142,7 +143,8 @@ class _BookshelfPageState extends State<BookshelfPage> {
       _toast('删除失败：文件可能被占用');
       return;
     }
-    await _load();
+    BookIndex.invalidate();
+    await _load(force: true);
   }
 
   Future<void> _restoreBook(Book book) async {
@@ -279,8 +281,11 @@ class _BookshelfPageState extends State<BookshelfPage> {
     await Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => EditorShell(bookId: book.id)),
     );
-    // 从编辑器返回后重新扫描书架（字数、上次编辑时间都会变）
-    if (mounted) await _load();
+    // 从编辑器返回后重新扫描书架（字数、上次编辑时间都会变）；有缓存所以很快
+    if (mounted) {
+      BookIndex.invalidate();
+      await _load(force: true);
+    }
   }
 
   @override
