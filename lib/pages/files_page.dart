@@ -4,6 +4,7 @@ import 'dart:io' show Platform;
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../models/file_item.dart';
+import '../data/document_store.dart';
 import '../data/file_system_service.dart';
 import '../data/import_bridge.dart';
 import '../data/io_adapter.dart' show joinPath;
@@ -12,6 +13,7 @@ import '../widgets/file_top_bar.dart';
 import '../widgets/file_card.dart';
 import '../widgets/create_file_dialog.dart';
 import '../widgets/batch_bar.dart';
+import 'editor/editor_shell.dart';
 
 enum FileViewMode { list, grid, tree }
 
@@ -247,7 +249,17 @@ class _FilesPageState extends State<FilesPage> {
   // ── 导航 ──
 
   Future<void> _enter(FileNode node) async {
+    // 作品文件夹：双击直接在写作界面打开
+    if (node.isDirectory && node.isBook) {
+      await _openAsWork(node);
+      return;
+    }
     if (!node.isDirectory) {
+      // 根目录下的 txt 就是「还没升级的作品」，双击进写作界面
+      if (_isTxtWork(node)) {
+        await _openAsWork(node);
+        return;
+      }
       await _openFile(node);
       return;
     }
@@ -259,6 +271,35 @@ class _FilesPageState extends State<FilesPage> {
     await _load();
   }
 
+  /// `作品/` 根目录下的 txt 才算未升级的作品。
+  bool _isTxtWork(FileNode node) {
+    if (node.isDirectory) return false;
+    if (!node.name.toLowerCase().endsWith('.txt')) return false;
+    final parent = node.path.substring(
+        0, node.path.lastIndexOf(Platform.pathSeparator));
+    return parent == _rootDir;
+  }
+
+  /// 在写作界面打开：作品文件夹或未升级的 txt。
+  Future<void> _openAsWork(FileNode node) async {
+    if (node.isDirectory) {
+      await DocumentStore.i.openBook(node.relativePath, dir: node.path);
+    } else {
+      final title = node.name.substring(0, node.name.length - 4);
+      await DocumentStore.i.openTxtWork(node.path, title);
+    }
+    if (!mounted) return;
+
+    final err = DocumentStore.i.lastError;
+    if (err != null) {
+      _toast(err);
+      return;
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => EditorShell(bookId: node.relativePath)),
+    );
+    if (mounted) await _load();
+  }
 
   Future<void> _openFile(FileNode node) async {
     if (node.isSystem) {
@@ -266,7 +307,7 @@ class _FilesPageState extends State<FilesPage> {
       return;
     }
     if (node.isDirectory) return _enter(node);
-    // 普通文本交给系统默认程序打开（不在这里做富文本编辑）
+    // 普通文件交给系统默认程序打开（不在这里做富文本编辑）
     final ok = await FileSystemService.openInExplorer(node);
     if (!ok && mounted) _toast('无法打开：${node.name}');
   }
