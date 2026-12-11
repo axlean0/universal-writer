@@ -8,6 +8,7 @@ import '../data/document_store.dart';
 import '../data/demo_seed.dart';
 import '../widgets/sidebar.dart';
 import '../widgets/top_bar.dart';
+import '../widgets/hover_lift.dart';
 import '../widgets/book_card.dart';
 import '../widgets/create_dialog.dart';
 import '../widgets/batch_bar.dart';
@@ -40,9 +41,6 @@ class _BookshelfPageState extends State<BookshelfPage> {
   bool _batchMode = false;
   final Set<String> _selectedIds = {};
   String _searchQuery = '';
-
-  /// 单击选中的作品（只高亮），双击才进入作品。
-  String? _focusedId;
 
   int get _totalWords => _books.fold(0, (sum, b) => sum + b.wordCount);
   int get _todayWords => 1240;
@@ -435,13 +433,15 @@ class _BookshelfPageState extends State<BookshelfPage> {
         children: [
           ...books.map((book) => Padding(
             padding: const EdgeInsets.only(bottom: 16),
-            child: BookCardHorizontal(
-              book: book, batchMode: _batchMode,
-              selected: _batchMode ? _selectedIds.contains(book.id) : _focusedId == book.id,
-              onSelectToggle: () => _toggleSelection(book.id),
-              onTap: () => setState(() => _focusedId = book.id),
-              onDoubleTap: () => _openBook(book),
-              onLongPress: () => _showBookDetail(book),
+            child: HoverLift(
+              borderRadius: BorderRadius.circular(AppRadius.lg),
+              child: BookCardHorizontal(
+                book: book, batchMode: _batchMode,
+                selected: _selectedIds.contains(book.id),
+                onSelectToggle: () => _toggleSelection(book.id),
+                onTap: () => _openBook(book),
+                onLongPress: () => _showBookDetail(book),
+              ),
             ),
           )),
           CreateNewBookRow(onTap: _showCreateDialog),
@@ -462,13 +462,15 @@ class _BookshelfPageState extends State<BookshelfPage> {
       itemBuilder: (context, index) {
         if (index == books.length) return CreateNewBookCard(onTap: _showCreateDialog);
         final book = books[index];
-        return BookCard(
-          book: book, batchMode: _batchMode,
-          selected: _batchMode ? _selectedIds.contains(book.id) : _focusedId == book.id,
-          onSelectToggle: () => _toggleSelection(book.id),
-          onTap: () => setState(() => _focusedId = book.id),
-              onDoubleTap: () => _openBook(book),
-          onLongPress: () => _showBookDetail(book),
+        return HoverLift(
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+          child: BookCard(
+            book: book, batchMode: _batchMode,
+            selected: _selectedIds.contains(book.id),
+            onSelectToggle: () => _toggleSelection(book.id),
+            onTap: () => _openBook(book),
+            onLongPress: () => _showBookDetail(book),
+          ),
         );
       },
     );
@@ -496,13 +498,15 @@ class _BookshelfPageState extends State<BookshelfPage> {
             itemCount: entry.value.length,
             itemBuilder: (context, index) {
               final book = entry.value[index];
-              return BookCard(
-                book: book, batchMode: _batchMode,
-                selected: _batchMode ? _selectedIds.contains(book.id) : _focusedId == book.id,
-                onSelectToggle: () => _toggleSelection(book.id),
-                onTap: () => setState(() => _focusedId = book.id),
-              onDoubleTap: () => _openBook(book),
-                onLongPress: () => _showBookDetail(book),
+              return HoverLift(
+                borderRadius: BorderRadius.circular(AppRadius.lg),
+                child: BookCard(
+                  book: book, batchMode: _batchMode,
+                  selected: _selectedIds.contains(book.id),
+                  onSelectToggle: () => _toggleSelection(book.id),
+                  onTap: () => _openBook(book),
+                  onLongPress: () => _showBookDetail(book),
+                ),
               );
             },
           ),
