@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../models/file_item.dart';
 import '../data/file_system_service.dart';
+import '../data/io_adapter.dart' show joinPath;
 import '../widgets/sidebar.dart';
 import '../widgets/file_top_bar.dart';
 import '../widgets/file_card.dart';
@@ -48,11 +49,69 @@ class _FilesPageState extends State<FilesPage> {
 
   bool get _atRoot => _currentDir == _rootDir;
 
-  String get _currentName {
-    if (_atRoot || _currentDir == null) return '管理你的文件';
+  /// 面包屑：全部作品 / book_001 / 素材
+  List<({String label, String path})> get _crumbs {
+    final crumbs = <({String label, String path})>[
+      (label: '全部作品', path: _rootDir),
+    ];
+    final current = _currentDir;
+    if (current == null || current == _rootDir) return crumbs;
+
     final sep = Platform.pathSeparator;
-    final parts = _currentDir!.split(sep);
-    return parts.isEmpty ? '管理你的文件' : parts.last;
+    final root = _rootDir.endsWith(sep) ? _rootDir : '$_rootDir$sep';
+    if (!current.startsWith(root)) return crumbs;
+    final tail = current.substring(root.length);
+    var acc = _rootDir;
+    for (final part in tail.split(sep)) {
+      if (part.isEmpty) continue;
+      acc = joinPath(acc, part);
+      crumbs.add((label: part, path: acc));
+    }
+    return crumbs;
+  }
+
+  /// 跳转到某个层级。
+  Future<void> _goto(String dir) async {
+    if (dir == _currentDir) return;
+    setState(() {
+      _currentDir = dir;
+      _selectedIds.clear();
+      _searchQuery = '';
+    });
+    await _load();
+  }
+
+  Widget _buildBreadcrumb(FileNode? last) {
+    final crumbs = _crumbs;
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(children: [
+        for (var i = 0; i < crumbs.length; i++) ...[
+          if (i > 0)
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 8),
+              child: Text('/', style: TextStyle(fontSize: 24, color: AppColors.outline)),
+            ),
+          InkWell(
+            onTap: i == crumbs.length - 1 ? null : () => _goto(crumbs[i].path),
+            borderRadius: BorderRadius.circular(6),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
+              child: Text(
+                crumbs[i].label,
+                style: TextStyle(
+                  fontFamily: 'Manrope',
+                  fontSize: 28,
+                  fontWeight: i == crumbs.length - 1 ? FontWeight.w700 : FontWeight.w600,
+                  letterSpacing: -0.4,
+                  color: i == crumbs.length - 1 ? AppColors.onBackground : AppColors.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ]),
+    );
   }
 
   @override
@@ -152,18 +211,6 @@ class _FilesPageState extends State<FilesPage> {
     await _load();
   }
 
-  Future<void> _goBack() async {
-    if (_atRoot || _currentDir == null) return;
-    final sep = Platform.pathSeparator;
-    final index = _currentDir!.lastIndexOf(sep);
-    final parent = index <= _rootDir.length ? _rootDir : _currentDir!.substring(0, index);
-    setState(() {
-      _currentDir = parent;
-      _selectedIds.clear();
-      _searchQuery = '';
-    });
-    await _load();
-  }
 
   Future<void> _openFile(FileNode node) async {
     if (node.isSystem) {
@@ -470,32 +517,7 @@ class _FilesPageState extends State<FilesPage> {
   Widget _buildHeader(FileNode? last) {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-        if (!_atRoot)
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: IconButton(
-              onPressed: _goBack,
-              icon: const Icon(Icons.arrow_back, size: 24),
-              splashRadius: 20,
-              color: AppColors.onSurfaceVariant,
-              tooltip: '返回上一级',
-            ),
-          ),
-        Expanded(
-          child: Text(
-            _atRoot ? '管理你的文件' : _currentName,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontFamily: 'Manrope',
-              fontSize: 40,
-              fontWeight: FontWeight.w700,
-              height: 48 / 40,
-              letterSpacing: -0.8,
-              color: AppColors.onBackground,
-            ),
-          ),
-        ),
+        Expanded(child: _buildBreadcrumb(last)),
         if (last != null) ...[
           Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
             const Text('上次修改',
