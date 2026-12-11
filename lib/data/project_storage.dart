@@ -52,18 +52,55 @@ class ProjectStorage {
   String _path(String name) => joinPath(bookDir, name);
 
   /// 下一个作品 ID：扫描作品目录与回收站，取已有最大序号 + 1。
+  ///
+  /// 只统计**真正的作品目录**（里面有 作品.json）。文件界面允许用户自建文件夹，
+  /// 像 `2224` 这种名字不该参与取号，否则新作品会拿到 `book_160953` 这类怪 ID。
   static Future<String> nextBookId() async {
     var max = 0;
-    for (final root in [await booksRoot(), await trashRoot()]) {
-      for (final name in await listSubDirectories(root)) {
-        final seq = IdGenerator.seqOf(name);
-        if (seq > max) max = seq;
+
+    Future<void> scan(String dir) async {
+      final name = dir.split(RegExp(r'[\\/]')).last;
+      if (!await pathExists(joinPath(dir, fileSkeleton))) return;
+      final seq = IdGenerator.seqOf(name);
+      if (seq > max) max = seq;
+    }
+
+    final root = await booksRoot();
+    for (final name in await listSubDirectories(root)) {
+      await scan(joinPath(root, name));
+    }
+
+    // 回收站是 _回收站/<时间戳>/<作品ID>/ 两层，删掉的作品 ID 也不该被复用
+    final trash = await trashRoot();
+    for (final stamp in await listSubDirectories(trash)) {
+      final stampDir = joinPath(trash, stamp);
+      for (final name in await listSubDirectories(stampDir)) {
+        await scan(joinPath(stampDir, name));
       }
     }
+
     return IdGenerator.bookId(max + 1);
   }
 
   // ── 读取 ──
+
+  /// 只改书名，不动目录（目录名是作品 ID，改名不影响路径）。
+  Future<bool> renameTitle(String newTitle) async {
+    final raw = await readTextFile(_path(fileSkeleton));
+    if (raw == null || raw.trim().isEmpty) return false;
+    try {
+      final json = jsonDecode(raw) as Map<String, dynamic>;
+      json['title'] = newTitle;
+      json['updatedAt'] = DateTime.now().toIso8601String();
+      await writeTextFile(
+        _path(fileSkeleton),
+        const JsonEncoder.withIndent('  ').convert(json),
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
 
   /// 读取本作品；不存在或骨架损坏返回 null（由调用方决定如何初始化）。
   Future<EditorBook?> load() async {

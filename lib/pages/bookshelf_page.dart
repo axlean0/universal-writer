@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../models/book.dart';
 import '../data/book_index.dart';
+import '../data/project_storage.dart';
 import '../data/document_store.dart';
 import '../data/demo_seed.dart';
 import '../widgets/sidebar.dart';
@@ -143,6 +144,9 @@ class _BookshelfPageState extends State<BookshelfPage> {
   Future<void> _deleteForever(Book book) async {
     final dir = _trashDirs[book.id];
     if (dir == null) return;
+    // 彻底删除不可恢复，必须二次确认
+    final sure = await _confirm('彻底删除作品', '「${book.title}」将被永久删除，无法恢复。确定吗？');
+    if (!sure) return;
     final ok = await BookIndex.deleteForever(dir);
     if (!mounted) return;
     if (!ok) {
@@ -153,8 +157,61 @@ class _BookshelfPageState extends State<BookshelfPage> {
   }
 
   Future<void> _clearTrash() async {
+    final sure = await _confirm('清空回收站', '回收站里的所有作品都会被永久删除，无法恢复。');
+    if (!sure) return;
     await BookIndex.clearTrash();
     if (!mounted) return;
+    await _load();
+  }
+
+  /// 通用二次确认弹窗。
+  Future<bool> _confirm(String title, String content) async {
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: Text(content),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+            child: const Text('确定'),
+          ),
+        ],
+      ),
+    );
+    return result ?? false;
+  }
+
+  /// 改书名：只改 作品.json 里的 title，目录名是作品 ID 不用动。
+  Future<void> _renameBook(Book book) async {
+    final ctrl = TextEditingController(text: book.title);
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('重命名作品'),
+        content: TextField(controller: ctrl, autofocus: true),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text('确定'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    final newTitle = name?.trim() ?? '';
+    if (newTitle.isEmpty || newTitle == book.title) return;
+
+    final storage = await ProjectStorage.forBook(book.id);
+    final ok = await storage.renameTitle(newTitle);
+    if (!mounted) return;
+    if (!ok) {
+      _toast('改名失败：作品文件读不出来');
+      return;
+    }
     await _load();
   }
 
@@ -171,7 +228,14 @@ class _BookshelfPageState extends State<BookshelfPage> {
   }
   void _showCreateDialog() => showDialog(context: context, builder: (_) => CreateWorkDialog(onCreate: _createWork));
   void _showBookDetail(Book book) {
-    showDialog(context: context, builder: (_) => _BookDetailDialog(book: book, onDelete: () => _deleteBook(book)));
+    showDialog(
+      context: context,
+      builder: (_) => _BookDetailDialog(
+        book: book,
+        onDelete: () => _deleteBook(book),
+        onRename: () => _renameBook(book),
+      ),
+    );
   }
   Future<void> _openBook(Book book) async {
     await DocumentStore.i.openBook(book.id, fallbackTitle: book.title);
@@ -485,7 +549,8 @@ class _BookshelfPageState extends State<BookshelfPage> {
 class _BookDetailDialog extends StatelessWidget {
   final Book book;
   final VoidCallback onDelete;
-  const _BookDetailDialog({required this.book, required this.onDelete});
+  final VoidCallback onRename;
+  const _BookDetailDialog({required this.book, required this.onDelete, required this.onRename});
 
   @override
   Widget build(BuildContext context) {
@@ -525,7 +590,7 @@ class _BookDetailDialog extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.all(12),
             child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-              TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('重命名')),
+              TextButton(onPressed: () { Navigator.of(context).pop(); onRename(); }, child: const Text('重命名')),
               const SizedBox(width: 8),
               TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('导出')),
               const SizedBox(width: 8),

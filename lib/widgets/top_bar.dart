@@ -313,12 +313,12 @@ class _AppTopBarState extends State<AppTopBar> {
                           ]),
                         ),
                         IconButton(
-                          onPressed: () { widget.onRestore(book); Navigator.of(dialogCtx).pop(); },
+                          onPressed: () { Navigator.of(dialogCtx).pop(); widget.onRestore(book); },
                           icon: const Icon(Icons.restore_from_trash, size: 18),
                           splashRadius: 16, color: AppColors.secondary, tooltip: '还原',
                         ),
                         IconButton(
-                          onPressed: () { widget.onDeleteForever(book); Navigator.of(dialogCtx).pop(); },
+                          onPressed: () { Navigator.of(dialogCtx).pop(); widget.onDeleteForever(book); },
                           icon: const Icon(Icons.delete_forever, size: 18),
                           splashRadius: 16, color: AppColors.onSurfaceVariant, tooltip: '彻底删除',
                         ),
@@ -336,7 +336,7 @@ class _AppTopBarState extends State<AppTopBar> {
             ),
             child: Center(
               child: TextButton(
-                onPressed: () { widget.onClearTrash(); Navigator.of(dialogCtx).pop(); },
+                onPressed: () { Navigator.of(dialogCtx).pop(); widget.onClearTrash(); },
                 child: const Text('清空回收站', style: TextStyle(fontSize: 12, color: AppColors.outline)),
               ),
             ),
