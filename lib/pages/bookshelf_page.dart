@@ -263,7 +263,14 @@ class _BookshelfPageState extends State<BookshelfPage> {
     );
   }
   Future<void> _openBook(Book book) async {
-    await DocumentStore.i.openBook(book.id, dir: _entries[book.id]?.dir, fallbackTitle: book.title);
+    final entry = _entries[book.id];
+    if (entry != null && entry.isTxt) {
+      // 还没升级的 txt：先解析成卷章在内存里读，改了才升级成文件夹
+      await DocumentStore.i.openTxtWork(entry.txtPath!, book.title);
+    } else {
+      await DocumentStore.i.openBook(book.id,
+          dir: entry?.dir, fallbackTitle: book.title);
+    }
     if (!mounted) return;
 
     final err = DocumentStore.i.lastError;

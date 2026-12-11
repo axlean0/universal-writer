@@ -15,6 +15,8 @@ Future<void> ensureDirectory(String path) async {}
 
 Future<String?> readTextFile(String path) async => null;
 
+Future<String?> readTextFileLenient(String path) async => null;
+
 Future<void> writeTextFile(String path, String content) async {}
 
 Future<List<String>> listSubDirectories(String path) async => const [];

@@ -12,13 +12,21 @@ import '../models/card_model.dart';
 import '../models/editor_models.dart';
 import 'io_adapter.dart';
 import 'project_storage.dart';
+import 'word_count.dart';
 
-/// 一部作品：摘要 + 它在磁盘上的目录。
+/// 一部作品：摘要 + 它在磁盘上的位置。
+///
+/// 两种形态：
+/// - 已升级：`dir` 指向作品文件夹（里面有四个数据文件）；
+/// - 未升级：`txtPath` 指向 `作品/` 根目录下的那个 txt，改一次才会升级成文件夹。
 class BookEntry {
   final Book book;
   final String dir;
+  final String? txtPath;
 
-  const BookEntry({required this.book, required this.dir});
+  const BookEntry({required this.book, required this.dir, this.txtPath});
+
+  bool get isTxt => txtPath != null;
 }
 
 /// 回收站里的一条记录。
@@ -53,16 +61,51 @@ class BookIndex {
   // ── 扫描 ──
 
   /// 扫描全部作品。读不出 / 解析失败的作品会被跳过，不影响其它作品上架。
+  ///
+  /// 作品有两种：已升级的作品文件夹，和 `作品/` 根目录下还没升级的 txt。
   static Future<List<BookEntry>> scan() async {
     final root = await ProjectStorage.booksRoot();
     final entries = <BookEntry>[];
+
     for (final name in await listSubDirectories(root)) {
       if (name == ProjectStorage.trashDirName) continue;
       final dir = joinPath(root, name);
       final book = await _readSummary(dir);
       if (book != null) entries.add(BookEntry(book: book, dir: dir));
     }
+
+    // 还没升级成文件夹的 txt，也算一部作品
+    for (final row in await listDirectory(root)) {
+      if (row.isDirectory) continue;
+      if (!row.name.toLowerCase().endsWith('.txt')) continue;
+      final path = joinPath(root, row.name);
+      final title = row.name.substring(0, row.name.length - 4);
+      final words = row.size > 8 * 1024 * 1024
+          ? 0
+          : await _countFileWords(path);
+      entries.add(BookEntry(
+        dir: '',
+        txtPath: path,
+        book: Book(
+          id: 'txt:$title',
+          title: title,
+          wordCount: words,
+          group: '未分类',
+          createdAt: row.modifiedAt,
+          lastEditedAt: row.modifiedAt,
+        ),
+      ));
+    }
+
     return entries;
+  }
+
+  /// 未升级的 txt 也把字数算出来，书架上才不是 0。
+  /// 编码不认识（GBK 等）时先按 0 显示，不阻塞书架。
+  static Future<int> _countFileWords(String path) async {
+    final raw = await readTextFileLenient(path);
+    if (raw == null) return 0;
+    return countWords(raw);
   }
 
   /// 扫描回收站。结构：`<数据根>/_回收站/<时间戳>/<编码后的相对路径>`

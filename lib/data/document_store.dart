@@ -16,7 +16,9 @@ import 'command_stack.dart';
 import 'demo_seed.dart';
 import 'document_commands.dart';
 import 'id_gen.dart';
+import 'io_adapter.dart';
 import 'project_storage.dart';
+import 'txt_work.dart';
 import 'stats_store.dart';
 import 'word_count.dart';
 
@@ -30,6 +32,9 @@ class DocumentStore extends ChangeNotifier {
   EditorBook? _book;
   List<Card> _cards = <Card>[];
   ProjectStorage? _storage;
+
+  /// 未升级作品对应的 txt 路径；非空时下一次保存会先把作品落成文件夹。
+  String? _txtSourcePath;
 
   bool _dirty = false;
   bool _saving = false;
@@ -74,6 +79,51 @@ class DocumentStore extends ChangeNotifier {
   }
 
   // ── 打开 / 关闭 ──
+
+  /// 打开一部「还没升级成文件夹」的 txt：解析成卷章结构放在内存里。
+  /// 只有真正发生修改（saveNow）时才会建成作品文件夹。
+  Future<void> openTxtWork(String path, String title) async {
+    await closeBook();
+
+    final raw = await readTextFile(path);
+    if (raw == null) {
+      _lastError = '读取文件失败：$title';
+      notifyListeners();
+      return;
+    }
+
+    final parsed = parseTxtWork(raw, title);
+    final bookId = await ProjectStorage.nextBookId();
+
+    ids.reset();
+    final volumes = <Volume>[];
+    for (final v in parsed.volumes) {
+      final chapters = <Chapter>[];
+      for (final c in v.chapters) {
+        chapters.add(Chapter(
+          id: ids.nextChapterId(),
+          title: c.title,
+          body: c.body,
+          wordCount: countWords(c.body),
+          order: c.order,
+        ));
+      }
+      volumes.add(Volume(
+        id: ids.nextVolumeId(),
+        title: v.title,
+        order: v.order,
+        chapters: chapters,
+      ));
+    }
+
+    _book = EditorBook(id: bookId, title: title, volumes: volumes);
+    _cards = <Card>[];
+    _storage = null;
+    _txtSourcePath = path;
+    _dirty = false;
+    _lastError = null;
+    notifyListeners();
+  }
 
   /// 打开一部作品。磁盘上没有时用内存示例兜底，不会立刻建目录，
   /// 只有真正发生写入才落盘（避免「点一下就在磁盘上留下空作品」）。
@@ -162,6 +212,7 @@ class DocumentStore extends ChangeNotifier {
     _dirty = false;
     _lastError = null;
     ids.reset();
+    _txtSourcePath = null;
     commands.clear(); // 换作品不能沿用上一部的撤销历史
   }
 
@@ -181,8 +232,15 @@ class DocumentStore extends ChangeNotifier {
   /// 返回是否成功；失败原因见 [lastError]。
   Future<bool> saveNow() async {
     final book = _book;
+    if (book == null) return true;
+
+    // 还没升级的 txt 作品：第一次保存时把它升级成作品文件夹
+    if (_storage == null && _txtSourcePath != null) {
+      if (!await _materializeTxt(book)) return false;
+    }
+
     final storage = _storage;
-    if (book == null || storage == null) return true;
+    if (storage == null) return true;
 
     if (_saving) {
       _pendingSave = true; // 正在写，写完后补一次
@@ -219,6 +277,33 @@ class DocumentStore extends ChangeNotifier {
         _pendingSave = false;
         unawaited(saveNow());
       }
+    }
+  }
+
+  /// 把内存里的 txt 作品落成 `作品/<作品名>/` 四个文件，并删掉原 txt。
+  Future<bool> _materializeTxt(EditorBook book) async {
+    final source = _txtSourcePath;
+    try {
+      final root = await ProjectStorage.booksRoot();
+      final dir = await ProjectStorage.uniqueDir(
+        root,
+        ProjectStorage.safeDirName(book.title),
+      );
+      final storage = ProjectStorage.forDirectory(dir)
+        ..description = ''
+        ..group = '未分类'
+        ..kind = 'book'
+        ..createdAt = DateTime.now();
+      await storage.save(book, _cards);
+      if (source != null) await deletePath(source);
+      _storage = storage;
+      _txtSourcePath = null;
+      notifyListeners();
+      return true;
+    } catch (e) {
+      _lastError = '保存失败：$e';
+      notifyListeners();
+      return false;
     }
   }
 

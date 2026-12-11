@@ -1,6 +1,7 @@
 // 桌面 / 移动端实现：真实文件读写。
 // 数据根目录：<系统文档目录>/UniversalWriter/作品/<作品ID>/
 // 结构：作品.json（骨架 + 书架元数据）+ 正文.json + 剧作.json + 卡片.json
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
@@ -111,6 +112,18 @@ Future<String?> readTextFile(String path) async {
     }
   }
   return null;
+}
+
+/// 按 UTF-8 读文本；编码不认识（比如 GBK 小说）时返回 null，不抛异常。
+Future<String?> readTextFileLenient(String path) async {
+  final file = File(path);
+  if (!await file.exists()) return null;
+  try {
+    final bytes = await file.readAsBytes();
+    return utf8.decode(bytes);
+  } catch (_) {
+    return null;
+  }
 }
 
 /// 原子写文本文件。
