@@ -11,14 +11,68 @@ String? _rootCache;
 /// 仅供测试注入数据根目录，生产代码不要设置。
 String? debugRootOverride;
 
+/// 数据根目录的解析顺序（按优先级）：
+/// 1. 环境变量 `UNIVERSAL_WRITER_DATA`
+/// 2. 从 exe 所在目录逐级向上找 `data-root.txt`（开发期用它把数据钉在工作区，
+///    这样 rebuild、flutter clean 都不会碰到用户数据）
+/// 3. exe 同级的 `UniversalWriter/`（便携模式，发给别人时默认就是它）
+/// 4. 系统文档目录（兜底，只有前面都不可用时才回到 C 盘）
 Future<String> resolveWorkspaceRoot() async {
   if (debugRootOverride != null) return debugRootOverride!;
   if (_rootCache != null) return _rootCache!;
-  final docs = await getApplicationDocumentsDirectory();
-  final root = '${docs.path}${Platform.pathSeparator}UniversalWriter';
+
+  final root = await _resolveRoot();
   _rootCache = root;
   return root;
 }
+
+Future<String> _resolveRoot() async {
+  // 1. 环境变量
+  final env = Platform.environment['UNIVERSAL_WRITER_DATA'];
+  if (env != null && env.trim().isNotEmpty) return env.trim();
+
+  final exeDir = _exeDir();
+
+  // 2. 从 exe 目录向上找 data-root.txt
+  var dir = exeDir;
+  for (var i = 0; i < 8; i++) {
+    final marker = File('$dir${Platform.pathSeparator}data-root.txt');
+    if (await marker.exists()) {
+      final raw = (await marker.readAsString()).trim();
+      if (raw.isNotEmpty) {
+        final line = raw.split(RegExp(r'\r?\n')).first.trim();
+        // 相对路径按 data-root.txt 所在目录解析
+        return _isAbsolute(line) ? line : '$dir${Platform.pathSeparator}$line';
+      }
+    }
+    final parent = Directory(dir).parent.path;
+    if (parent == dir || parent.isEmpty) break;
+    dir = parent;
+  }
+
+  // 3. exe 同级的 UniversalWriter（便携模式）
+  if (exeDir.isNotEmpty) {
+    return '$exeDir${Platform.pathSeparator}UniversalWriter';
+  }
+
+  // 4. 兜底：系统文档目录
+  final docs = await getApplicationDocumentsDirectory();
+  return '${docs.path}${Platform.pathSeparator}UniversalWriter';
+}
+
+String _exeDir() {
+  try {
+    final exe = Platform.resolvedExecutable;
+    final index = exe.lastIndexOf(Platform.pathSeparator);
+    return index > 0 ? exe.substring(0, index) : '';
+  } catch (_) {
+    return '';
+  }
+}
+
+bool _isAbsolute(String path) =>
+    RegExp(r'^[a-zA-Z]:[\\/]').hasMatch(path) || path.startsWith(r'\\');
+
 
 String joinPath(String dir, String name) =>
     '$dir${Platform.pathSeparator}$name';
