@@ -71,7 +71,7 @@ class _UploadMaterialDialogState extends State<UploadMaterialDialog> {
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
               child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                const Text('上传素材', style: TextStyle(fontFamily: 'Manrope', fontSize: 20,
+                const Text('上传素材', style: TextStyle(fontSize: 20,
                     fontWeight: FontWeight.w600, color: AppColors.onBackground)),
                 IconButton(onPressed: () => Navigator.of(context).pop(),
                     icon: const Icon(Icons.close, size: 20), splashRadius: 16, color: AppColors.outline),
@@ -161,7 +161,7 @@ class _UploadMaterialDialogState extends State<UploadMaterialDialog> {
                 onPressed: _handleUpload,
                 style: FilledButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.pill)),
-                  textStyle: const TextStyle(fontFamily: 'Manrope', fontSize: 16, fontWeight: FontWeight.w600)),
+                  textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
                 child: const Text('上传素材'),
               )),
             ),

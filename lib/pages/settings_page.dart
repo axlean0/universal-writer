@@ -153,10 +153,10 @@ class _SettingsPageState extends State<SettingsPage> {
                       Expanded(child: TextField(
                         controller: _searchCtrl, focusNode: _searchFocus,
                         onChanged: (v) => setState(() => _query = v),
-                        style: const TextStyle(fontFamily: 'Manrope', fontSize: 15, color: AppColors.onSurface),
+                        style: const TextStyle(fontSize: 15, color: AppColors.onSurface),
                         decoration: const InputDecoration(
                           hintText: '搜索设置',
-                          hintStyle: TextStyle(fontFamily: 'Manrope', fontSize: 15, color: AppColors.outline),
+                          hintStyle: TextStyle(fontSize: 15, color: AppColors.outline),
                           border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none,
                           filled: false, isDense: true, contentPadding: EdgeInsets.symmetric(vertical: 8),
                         ),
@@ -206,7 +206,7 @@ class _SettingsPageState extends State<SettingsPage> {
         color: AppColors.surfaceContainerLow,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Padding(padding: EdgeInsets.all(24),
-            child: Text('设置', style: TextStyle(fontFamily: 'Manrope', fontSize: 22,
+            child: Text('设置', style: TextStyle(fontSize: 22,
                 fontWeight: FontWeight.w700, color: AppColors.onSurface))),
           Expanded(
             child: ListView(padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -229,7 +229,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         child: Row(children: [
                           Icon(_tabs[i].$2, size: 20, color: sel ? AppColors.primary : AppColors.onSurfaceVariant),
                           const SizedBox(width: 12),
-                          Text(_tabs[i].$1, style: TextStyle(fontFamily: 'Manrope', fontSize: 15,
+                          Text(_tabs[i].$1, style: TextStyle(fontSize: 15,
                               fontWeight: sel ? FontWeight.w700 : FontWeight.w400,
                               color: sel ? AppColors.primary : AppColors.onSurfaceVariant)),
                         ]),
@@ -270,7 +270,7 @@ class _SettingsPageState extends State<SettingsPage> {
   // ════════════ EDITOR TAB ════════════
   Widget _buildEditorTab() {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Text('编辑器设置', style: TextStyle(fontFamily: 'Manrope', fontSize: 26, fontWeight: FontWeight.w700)),
+      const Text('编辑器设置', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700)),
       const SizedBox(height: 32),
       LayoutBuilder(builder: (_, c) {
         final wide = c.maxWidth > 500;
@@ -471,7 +471,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(color: AppColors.surfaceContainerHighest,
                   borderRadius: BorderRadius.circular(AppRadius.normal), border: Border.all(color: AppColors.outlineVariant)),
-                child: Text(s.$2, style: const TextStyle(fontSize: 12, fontFamily: 'monospace', color: AppColors.onSurface)),
+                child: Text(s.$2, style: const TextStyle(fontSize: 12, color: AppColors.onSurface)),
               )),
             ],
           )),

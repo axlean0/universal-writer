@@ -162,7 +162,7 @@ class _EditorRightPanelState extends State<EditorRightPanel> {
             ),
             child: SingleChildScrollView(
               child: Text(widget.outlineContent,
-                style: const TextStyle(fontFamily: 'Source Serif 4', fontSize: 13,
+                style: const TextStyle(fontSize: 13,
                     height: 1.6, color: AppColors.onSurfaceVariant)),
             ),
           ),

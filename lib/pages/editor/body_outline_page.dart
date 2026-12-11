@@ -157,11 +157,11 @@ class BodyOutlinePageState extends State<BodyOutlinePage> {
             TextField(
               controller: _titleCtrl,
               readOnly: widget.readOnly,
-              style: const TextStyle(fontFamily: 'Manrope', fontSize: 40,
+              style: const TextStyle(fontSize: 40,
                   fontWeight: FontWeight.w700, height: 48 / 40, letterSpacing: -0.8),
               decoration: const InputDecoration(
                 hintText: '在此输入章节标题...',
-                hintStyle: TextStyle(fontFamily: 'Manrope', fontSize: 40, fontWeight: FontWeight.w700,
+                hintStyle: TextStyle(fontSize: 40, fontWeight: FontWeight.w700,
                     color: AppColors.outlineVariant),
                 border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none,
                 filled: false, isDense: true, contentPadding: EdgeInsets.zero,
@@ -173,11 +173,11 @@ class BodyOutlinePageState extends State<BodyOutlinePage> {
               controller: _bodyCtrl,
               readOnly: widget.readOnly,
               maxLines: null,
-              style: const TextStyle(fontFamily: 'Source Serif 4', fontSize: 18,
+              style: const TextStyle(fontSize: 18,
                   fontWeight: FontWeight.w400, height: 1.8, color: AppColors.onSurfaceVariant),
               decoration: const InputDecoration(
                 hintText: '开始您的创作之旅...',
-                hintStyle: TextStyle(fontFamily: 'Source Serif 4', fontSize: 18,
+                hintStyle: TextStyle(fontSize: 18,
                     color: AppColors.outlineVariant, height: 1.8),
                 border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none,
                 filled: false, isDense: true, contentPadding: EdgeInsets.zero,

@@ -93,9 +93,9 @@ class _EditorTopBarState extends State<EditorTopBar> {
                   controller: widget.searchCtrl, focusNode: _focus,
                   onTap: () => setState(() => _panelOpen = true),
                   onChanged: widget.onSearch,
-                  style: const TextStyle(fontFamily: 'Manrope', fontSize: 15, color: AppColors.onSurface),
+                  style: const TextStyle(fontSize: 15, color: AppColors.onSurface),
                   decoration: const InputDecoration(
-                    hintText: '查找跳转', hintStyle: TextStyle(fontFamily: 'Manrope', fontSize: 15, color: AppColors.outline),
+                    hintText: '查找跳转', hintStyle: TextStyle(fontSize: 15, color: AppColors.outline),
                     border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none,
                     filled: false, isDense: true, contentPadding: EdgeInsets.symmetric(vertical: 8),
                   ),
@@ -143,7 +143,7 @@ class _EditorTopBarState extends State<EditorTopBar> {
                     Row(children: [
                       const SizedBox(width: 60, child: Text('替换为', style: TextStyle(fontSize: 13, color: AppColors.outline))),
                       Expanded(child: TextField(
-                        controller: _replaceCtrl, style: const TextStyle(fontFamily: 'Manrope', fontSize: 15),
+                        controller: _replaceCtrl, style: const TextStyle(fontSize: 15),
                         decoration: const InputDecoration(hintText: '替换文本', border: InputBorder.none, isDense: true,
                           contentPadding: EdgeInsets.symmetric(vertical: 4, horizontal: 8)),
                       )),

@@ -170,7 +170,7 @@ class _MaterialsPageState extends State<MaterialsPage> {
   Widget _ctxOpt(IconData icon, String label, VoidCallback onTap) => SimpleDialogOption(
     onPressed: onTap,
     child: Row(children: [Icon(icon, size: 20, color: AppColors.onSurfaceVariant), const SizedBox(width: 12),
-      Text(label, style: const TextStyle(fontFamily: 'Manrope', fontSize: 14, color: AppColors.onSurface))]));
+      Text(label, style: const TextStyle(fontSize: 14, color: AppColors.onSurface))]));
 
   @override
   Widget build(BuildContext context) {
@@ -225,7 +225,7 @@ class _MaterialsPageState extends State<MaterialsPage> {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
         const Expanded(child: Text('管理你的素材',
-          style: TextStyle(fontFamily: 'Manrope', fontSize: 40, fontWeight: FontWeight.w700,
+          style: TextStyle(fontSize: 40, fontWeight: FontWeight.w700,
               height: 48 / 40, letterSpacing: -0.8, color: AppColors.onBackground))),
         if (last != null) ...[
           Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
@@ -240,7 +240,7 @@ class _MaterialsPageState extends State<MaterialsPage> {
           style: FilledButton.styleFrom(
             backgroundColor: AppColors.primary, foregroundColor: Colors.white,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.pill)),
-            textStyle: const TextStyle(fontFamily: 'Manrope', fontSize: 15, fontWeight: FontWeight.w600),
+            textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
             padding: const EdgeInsets.symmetric(horizontal: 32)),
         )),
         const SizedBox(width: 8),

@@ -225,7 +225,7 @@ class _CardEditDialogState extends State<CardEditDialog> {
               padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
               child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
                 Text(_isNew ? '新建卡片' : '编辑卡片',
-                    style: const TextStyle(fontFamily: 'Manrope', fontSize: 20, fontWeight: FontWeight.w600)),
+                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
                 IconButton(
                   onPressed: () => Navigator.pop(context),
                   icon: const Icon(Icons.close, size: 20),

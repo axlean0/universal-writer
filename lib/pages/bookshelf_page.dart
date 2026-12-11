@@ -368,7 +368,7 @@ class _BookshelfPageState extends State<BookshelfPage> {
           children: [
             const Expanded(
               child: Text('欢迎回来，创作者',
-                style: TextStyle(fontFamily: 'Manrope', fontSize: 40, fontWeight: FontWeight.w700,
+                style: TextStyle(fontSize: 40, fontWeight: FontWeight.w700,
                     height: 48 / 40, letterSpacing: -0.8, color: AppColors.onBackground),
               ),
             ),
@@ -400,7 +400,7 @@ class _BookshelfPageState extends State<BookshelfPage> {
                   backgroundColor: AppColors.primary,
                   foregroundColor: Colors.white,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.pill)),
-                  textStyle: const TextStyle(fontFamily: 'Manrope', fontSize: 15, fontWeight: FontWeight.w600),
+                  textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
                   padding: const EdgeInsets.symmetric(horizontal: 32),
                 ),
               ),
@@ -517,7 +517,7 @@ class _BookshelfPageState extends State<BookshelfPage> {
         padding: const EdgeInsets.only(bottom: 32),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(entry.key,
-            style: const TextStyle(fontFamily: 'Manrope', fontSize: 20, fontWeight: FontWeight.w600, color: AppColors.onBackground),
+            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: AppColors.onBackground),
           ),
           const SizedBox(height: 16),
           GridView.builder(
@@ -613,7 +613,7 @@ class _BookDetailDialog extends StatelessWidget {
             padding: const EdgeInsets.all(24),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                const Text('作品详情', style: TextStyle(fontFamily: 'Manrope', fontSize: 18,
+                const Text('作品详情', style: TextStyle(fontSize: 18,
                     fontWeight: FontWeight.w600, color: AppColors.onBackground)),
                 IconButton(onPressed: () => Navigator.of(context).pop(), icon: const Icon(Icons.close, size: 20),
                     splashRadius: 16, color: AppColors.outline),

@@ -102,7 +102,6 @@ class _FilesPageState extends State<FilesPage> {
               child: Text(
                 crumbs[i].label,
                 style: TextStyle(
-                  fontFamily: 'Manrope',
                   fontSize: 28,
                   fontWeight: i == crumbs.length - 1 ? FontWeight.w700 : FontWeight.w600,
                   letterSpacing: -0.4,
@@ -504,7 +503,7 @@ class _FilesPageState extends State<FilesPage> {
       child: Row(children: [
         Icon(icon, size: 20, color: AppColors.onSurfaceVariant),
         const SizedBox(width: 12),
-        Text(label, style: const TextStyle(fontFamily: 'Manrope', fontSize: 14, color: AppColors.onSurface)),
+        Text(label, style: const TextStyle(fontSize: 14, color: AppColors.onSurface)),
       ]),
     );
   }
@@ -600,7 +599,7 @@ class _FilesPageState extends State<FilesPage> {
               backgroundColor: AppColors.primary,
               foregroundColor: Colors.white,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.pill)),
-              textStyle: const TextStyle(fontFamily: 'Manrope', fontSize: 15, fontWeight: FontWeight.w600),
+              textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
               padding: const EdgeInsets.symmetric(horizontal: 32),
             ),
           ),

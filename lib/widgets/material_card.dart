@@ -62,11 +62,11 @@ class _MaterialGridCardState extends State<MaterialGridCard> {
               padding: const EdgeInsets.only(left: 4, right: 4),
               child: Column(children: [
                 Text(widget.item.name, maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontFamily: 'Manrope', fontSize: 15,
+                  style: const TextStyle(fontSize: 15,
                       fontWeight: FontWeight.w600, color: AppColors.onSurface)),
                 const SizedBox(height: 4),
                 Text(widget.item.type.label,
-                  style: const TextStyle(fontFamily: 'Manrope', fontSize: 12,
+                  style: const TextStyle(fontSize: 12,
                       fontWeight: FontWeight.w600, letterSpacing: 0.6, color: AppColors.outline)),
               ]),
             ),
@@ -139,7 +139,7 @@ class MaterialListRow extends StatelessWidget {
             const SizedBox(width: 16),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(item.name, style: const TextStyle(fontFamily: 'Manrope', fontSize: 15,
+                Text(item.name, style: const TextStyle(fontSize: 15,
                     fontWeight: FontWeight.w600, color: AppColors.onSurface)),
                 if (item.description.isNotEmpty)
                   Text(item.description, maxLines: 1, overflow: TextOverflow.ellipsis,
@@ -223,7 +223,7 @@ class MaterialGroupCard extends StatelessWidget {
             const SizedBox(width: 16),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(groupName, style: const TextStyle(fontFamily: 'Manrope', fontSize: 16,
+                Text(groupName, style: const TextStyle(fontSize: 16,
                     fontWeight: FontWeight.w600, color: AppColors.onSurface)),
                 const SizedBox(height: 4),
                 Text('$count 个素材', style: const TextStyle(fontSize: 13, color: AppColors.outline)),
@@ -259,7 +259,7 @@ class MaterialTypeSection extends StatelessWidget {
         Icon(_iconForType(materialType), size: 24, color: AppColors.primary),
         const SizedBox(width: 10),
         Text(materialType.label,
-          style: const TextStyle(fontFamily: 'Manrope', fontSize: 20,
+          style: const TextStyle(fontSize: 20,
               fontWeight: FontWeight.w600, color: AppColors.onBackground)),
         const SizedBox(width: 12),
         Container(
@@ -303,10 +303,10 @@ class UploadNewMaterialGridCard extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.only(left: 4, right: 4),
           child: Column(children: [
-            const Text('新素材', style: TextStyle(fontFamily: 'Manrope', fontSize: 15,
+            const Text('新素材', style: TextStyle(fontSize: 15,
                 fontWeight: FontWeight.w600, color: AppColors.onSurface)),
             const SizedBox(height: 4),
-            const Text('NEW', style: TextStyle(fontFamily: 'Manrope', fontSize: 12,
+            const Text('NEW', style: TextStyle(fontSize: 12,
                 fontWeight: FontWeight.w600, letterSpacing: 0.6, color: AppColors.outline)),
           ]),
         ),
@@ -338,7 +338,7 @@ class UploadNewMaterialListRow extends StatelessWidget {
           ),
           const SizedBox(width: 16),
           const Text('新素材',
-            style: TextStyle(fontFamily: 'Manrope', fontSize: 18,
+            style: TextStyle(fontSize: 18,
                 fontWeight: FontWeight.w600, color: AppColors.onSurface)),
         ]),
       ),

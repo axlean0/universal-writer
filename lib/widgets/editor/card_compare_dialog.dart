@@ -66,7 +66,7 @@ class _CardCompareDialogState extends State<CardCompareDialog> {
             padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
             child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
               Text('版本对比 · ${widget.card.title}',
-                  style: const TextStyle(fontFamily: 'Manrope', fontSize: 20, fontWeight: FontWeight.w600)),
+                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
               IconButton(
                 onPressed: () => Navigator.pop(context),
                 icon: const Icon(Icons.close, size: 20),

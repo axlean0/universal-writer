@@ -66,7 +66,6 @@ class _CreateWorkDialogState extends State<CreateWorkDialog> {
                     const Text(
                       '创建新作品',
                       style: TextStyle(
-                        fontFamily: 'Manrope',
                         fontSize: 20,
                         fontWeight: FontWeight.w600,
                         color: AppColors.onBackground,
@@ -289,7 +288,6 @@ class _CreateWorkDialogState extends State<CreateWorkDialog> {
                         borderRadius: BorderRadius.circular(AppRadius.pill),
                       ),
                       textStyle: const TextStyle(
-                        fontFamily: 'Manrope',
                         fontSize: 16,
                         fontWeight: FontWeight.w600,
                       ),
@@ -330,7 +328,6 @@ class _CreateWorkDialogState extends State<CreateWorkDialog> {
               Text(
                 label,
                 style: TextStyle(
-                  fontFamily: 'Manrope',
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
                   color: selected ? Colors.white : AppColors.onSurfaceVariant,

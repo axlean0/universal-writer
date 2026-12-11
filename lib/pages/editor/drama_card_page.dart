@@ -88,7 +88,7 @@ class _DramaCardPageState extends State<DramaCardPage> {
           border: Border(bottom: BorderSide(color: AppColors.outlineVariant, width: 0.3)),
         ),
         child: Row(children: [
-          const Text('剧作 / 卡片库', style: TextStyle(fontFamily: 'Manrope', fontSize: 24, fontWeight: FontWeight.w700, color: AppColors.onSurface)),
+          const Text('剧作 / 卡片库', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: AppColors.onSurface)),
           const SizedBox(width: 12),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
@@ -143,7 +143,7 @@ class _DramaCardPageState extends State<DramaCardPage> {
             const Spacer(),
             FilledButton(onPressed: _toggleManage, style: FilledButton.styleFrom(
               backgroundColor: AppColors.primary, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
-            ), child: const Text('完成管理', style: TextStyle(fontFamily: 'Manrope', fontSize: 15, fontWeight: FontWeight.w700))),
+            ), child: const Text('完成管理', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700))),
           ]),
         ),
     ]);
@@ -274,11 +274,11 @@ class _DramaCardPageState extends State<DramaCardPage> {
             ),
           ]),
           const SizedBox(height: 12),
-          Text(card.title, style: const TextStyle(fontFamily: 'Manrope', fontSize: 20, fontWeight: FontWeight.w700, color: AppColors.onSurface)),
+          Text(card.title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: AppColors.onSurface)),
           const SizedBox(height: 8),
           Expanded(
             child: Text(card.currentDescription, maxLines: 3, overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontFamily: 'Manrope', fontSize: 15, height: 1.5, color: AppColors.onSurfaceVariant)),
+              style: const TextStyle(fontSize: 15, height: 1.5, color: AppColors.onSurfaceVariant)),
           ),
           if (card.tags.isNotEmpty) ...[
             const SizedBox(height: 12),

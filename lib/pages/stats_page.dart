@@ -239,7 +239,7 @@ class _StatsPageState extends State<StatsPage> {
 
   Widget _buildHeader() {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Text('统计', style: TextStyle(fontFamily: 'Manrope', fontSize: 40,
+      const Text('统计', style: TextStyle(fontSize: 40,
           fontWeight: FontWeight.w700, height: 48 / 40, letterSpacing: -0.8, color: AppColors.onBackground)),
       const SizedBox(height: 4),
       Text(
@@ -248,7 +248,7 @@ class _StatsPageState extends State<StatsPage> {
             : _hasHistory
                 ? '回顾你的创作历程与产出效率'
                 : '还没有写作记录：去写几段字，这里就会有数据',
-        style: TextStyle(fontFamily: 'Manrope', fontSize: 15,
+        style: TextStyle(fontSize: 15,
             color: AppColors.onSurfaceVariant.withAlpha(180)),
       ),
     ]);
@@ -297,7 +297,7 @@ class _StatsPageState extends State<StatsPage> {
                   Icon(icon, size: 20, color: AppColors.outline),
                 ]),
                 Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                  Text(value, style: const TextStyle(fontFamily: 'Manrope', fontSize: 30,
+                  Text(value, style: const TextStyle(fontSize: 30,
                       fontWeight: FontWeight.w700, color: AppColors.primary)),
                   const SizedBox(width: 4),
                   Padding(padding: const EdgeInsets.only(bottom: 3),
@@ -377,7 +377,7 @@ class _StatsPageState extends State<StatsPage> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
           const Text('写作趋势',
-              style: TextStyle(fontFamily: 'Manrope', fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.primary)),
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.primary)),
           Text(_dateRange, style: const TextStyle(fontSize: 12, color: AppColors.onSurfaceVariant)),
         ]),
         const SizedBox(height: 24),
@@ -408,7 +408,7 @@ class _StatsPageState extends State<StatsPage> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
           const Text('创作热力图',
-              style: TextStyle(fontFamily: 'Manrope', fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.primary)),
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.primary)),
           Row(children: [
             const Text('少', style: TextStyle(fontSize: 10, color: AppColors.onSurfaceVariant)),
             const SizedBox(width: 4),
@@ -464,7 +464,7 @@ class _StatsPageState extends State<StatsPage> {
           border: Border.all(color: AppColors.outlineVariant)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const Text('近期活跃度',
-            style: TextStyle(fontFamily: 'Manrope', fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.primary)),
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.primary)),
         const SizedBox(height: 24),
         SizedBox(
           height: 150,
@@ -505,7 +505,7 @@ class _StatsPageState extends State<StatsPage> {
           border: Border.all(color: AppColors.outlineVariant)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const Text('作品排行榜',
-            style: TextStyle(fontFamily: 'Manrope', fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.primary)),
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.primary)),
         const SizedBox(height: 24),
         if (top.isEmpty)
           const Padding(

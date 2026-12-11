@@ -1,7 +1,15 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 /// Design tokens extracted from DESIGN.md and code.html Tailwind config.
+/// 全软件统一的字体：系统黑体；没有时按 fallback 顺序找。
+const String appFontFamily = 'SimHei';
+const List<String> appFontFallback = [
+  'Microsoft YaHei',
+  'PingFang SC',
+  'Noto Sans CJK SC',
+  'sans-serif',
+];
+
 class AppColors {
   // Primary (Ink)
   static const primary = Color(0xFF162839);
@@ -112,46 +120,61 @@ ThemeData buildAppTheme() {
     onInverseSurface: AppColors.inverseOnSurface,
   );
 
-  final textTheme = GoogleFonts.manropeTextTheme().copyWith(
-    displayLarge: GoogleFonts.manrope(
+  // 全软件统一用系统「黑体」；找不到时按顺序回退。
+  const textTheme = TextTheme(
+    displayLarge: TextStyle(
+      fontFamily: appFontFamily,
+      fontFamilyFallback: appFontFallback,
       fontSize: 40,
       fontWeight: FontWeight.w700,
       height: 48 / 40,
       letterSpacing: -0.02 * 40,
       color: AppColors.onBackground,
     ),
-    headlineMedium: GoogleFonts.manrope(
+    headlineMedium: TextStyle(
+      fontFamily: appFontFamily,
+      fontFamilyFallback: appFontFallback,
       fontSize: 28,
       fontWeight: FontWeight.w600,
       height: 36 / 28,
       color: AppColors.onBackground,
     ),
-    headlineSmall: GoogleFonts.manrope(
+    headlineSmall: TextStyle(
+      fontFamily: appFontFamily,
+      fontFamilyFallback: appFontFallback,
       fontSize: 24,
       fontWeight: FontWeight.w600,
       height: 32 / 24,
       color: AppColors.onBackground,
     ),
-    bodyLarge: GoogleFonts.manrope(
+    bodyLarge: TextStyle(
+      fontFamily: appFontFamily,
+      fontFamilyFallback: appFontFallback,
       fontSize: 15,
       fontWeight: FontWeight.w400,
       height: 24 / 15,
       color: AppColors.onSurface,
     ),
-    bodyMedium: GoogleFonts.sourceSerif4(
+    bodyMedium: TextStyle(
+      fontFamily: appFontFamily,
+      fontFamilyFallback: appFontFallback,
       fontSize: 18,
       fontWeight: FontWeight.w400,
       height: 30 / 18,
       color: AppColors.onSurface,
     ),
-    labelLarge: GoogleFonts.manrope(
+    labelLarge: TextStyle(
+      fontFamily: appFontFamily,
+      fontFamilyFallback: appFontFallback,
       fontSize: 12,
       fontWeight: FontWeight.w600,
       height: 16 / 12,
       letterSpacing: 0.05 * 12,
       color: AppColors.outline,
     ),
-    titleMedium: GoogleFonts.manrope(
+    titleMedium: TextStyle(
+      fontFamily: appFontFamily,
+      fontFamilyFallback: appFontFallback,
       fontSize: 15,
       fontWeight: FontWeight.w600,
       height: 24 / 15,
@@ -188,7 +211,9 @@ ThemeData buildAppTheme() {
         borderRadius: BorderRadius.circular(AppRadius.pill),
         borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
       ),
-      hintStyle: GoogleFonts.manrope(
+      hintStyle: const TextStyle(
+        fontFamily: appFontFamily,
+        fontFamilyFallback: appFontFallback,
         fontSize: 15,
         color: AppColors.outline,
       ),

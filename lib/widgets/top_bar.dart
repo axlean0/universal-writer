@@ -143,10 +143,10 @@ class _AppTopBarState extends State<AppTopBar> {
                     focusNode: _searchFocus,
                     onChanged: widget.onSearch,
                     onTap: () => setState(() => _searchPanelOpen = true),
-                    style: const TextStyle(fontFamily: 'Manrope', fontSize: 15, color: AppColors.onSurface),
+                    style: const TextStyle(fontSize: 15, color: AppColors.onSurface),
                     decoration: const InputDecoration(
                       hintText: '开始查找',
-                      hintStyle: TextStyle(fontFamily: 'Manrope', fontSize: 15, color: AppColors.outline),
+                      hintStyle: TextStyle(fontSize: 15, color: AppColors.outline),
                       border: InputBorder.none,
                       enabledBorder: InputBorder.none,
                       focusedBorder: InputBorder.none,

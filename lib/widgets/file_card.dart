@@ -72,12 +72,12 @@ class _FileGridCardState extends State<FileGridCard> {
               child: Column(
                 children: [
                   Text(widget.item.name, maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontFamily: 'Manrope', fontSize: 15,
+                    style: const TextStyle(fontSize: 15,
                         fontWeight: FontWeight.w600, color: AppColors.onSurface),
                   ),
                   const SizedBox(height: 4),
                   Text(widget.item.isFolder ? '${widget.item.childCount} FILES' : formatFileSize(widget.item.size),
-                    style: const TextStyle(fontFamily: 'Manrope', fontSize: 12,
+                    style: const TextStyle(fontSize: 12,
                         fontWeight: FontWeight.w600, letterSpacing: 0.6, color: AppColors.outline),
                   ),
                 ],
@@ -147,7 +147,7 @@ class FileListRow extends StatelessWidget {
           const SizedBox(width: 16),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(item.name, style: const TextStyle(fontFamily: 'Manrope', fontSize: 15,
+              Text(item.name, style: const TextStyle(fontSize: 15,
                   fontWeight: FontWeight.w600, color: AppColors.onSurface)),
               if (item.description.isNotEmpty)
                 Text(item.description, maxLines: 1, overflow: TextOverflow.ellipsis,
@@ -269,7 +269,7 @@ class _FileTreeNodeState extends State<FileTreeNode> {
               const SizedBox(width: 12),
               Expanded(
                 child: Text(widget.item.name,
-                  style: const TextStyle(fontFamily: 'Manrope', fontSize: 14,
+                  style: const TextStyle(fontSize: 14,
                       fontWeight: FontWeight.w600, color: AppColors.onSurface),
                 ),
               ),
@@ -333,12 +333,12 @@ class CreateNewFileGridCard extends StatelessWidget {
           padding: const EdgeInsets.only(left: 4, right: 4),
           child: Column(children: [
             const Text('新建文件',
-              style: TextStyle(fontFamily: 'Manrope', fontSize: 15,
+              style: TextStyle(fontSize: 15,
                   fontWeight: FontWeight.w600, color: AppColors.onSurface),
             ),
             const SizedBox(height: 4),
             const Text('NEW',
-              style: TextStyle(fontFamily: 'Manrope', fontSize: 12,
+              style: TextStyle(fontSize: 12,
                   fontWeight: FontWeight.w600, letterSpacing: 0.6, color: AppColors.outline),
             ),
           ]),
@@ -373,7 +373,7 @@ class CreateNewFileListRow extends StatelessWidget {
           ),
           const SizedBox(width: 16),
           const Text('新建文件',
-            style: TextStyle(fontFamily: 'Manrope', fontSize: 18,
+            style: TextStyle(fontSize: 18,
                 fontWeight: FontWeight.w600, color: AppColors.onSurface),
           ),
         ]),

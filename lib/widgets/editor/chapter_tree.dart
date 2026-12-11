@@ -152,10 +152,10 @@ class _ChapterTreeState extends State<ChapterTree> {
       items: const [
         PopupMenuItem(value: 'volume', height: 40,
           child: Row(children: [Icon(Icons.create_new_folder, size: 20, color: AppColors.primary), SizedBox(width: 12),
-            Text('新建卷', style: TextStyle(fontFamily: 'Manrope', fontSize: 15))])),
+            Text('新建卷', style: TextStyle(fontSize: 15))])),
         PopupMenuItem(value: 'chapter', height: 40,
           child: Row(children: [Icon(Icons.note_add, size: 20, color: AppColors.primary), SizedBox(width: 12),
-            Text('新建章', style: TextStyle(fontFamily: 'Manrope', fontSize: 15))])),
+            Text('新建章', style: TextStyle(fontSize: 15))])),
       ],
     ).then((v) {
       if (v == null || !mounted) return;
@@ -338,7 +338,7 @@ class _ChapterTreeState extends State<ChapterTree> {
   PopupMenuItem<String> _menuItem(IconData icon, String label, String value) =>
       PopupMenuItem<String>(value: value, height: 36,
         child: Row(children: [Icon(icon, size: 18, color: AppColors.onSurfaceVariant), const SizedBox(width: 12),
-          Text(label, style: const TextStyle(fontFamily: 'Manrope', fontSize: 14))]));
+          Text(label, style: const TextStyle(fontSize: 14))]));
 
   @override
   Widget build(BuildContext context) {
@@ -357,7 +357,7 @@ class _ChapterTreeState extends State<ChapterTree> {
                 child: Icon(Icons.arrow_back, size: 24, color: AppColors.onSurfaceVariant))),
             const SizedBox(width: 12),
             Expanded(child: Text(book.title, maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontFamily: 'Manrope', fontSize: 20,
+              style: const TextStyle(fontSize: 20,
                   fontWeight: FontWeight.w700, color: AppColors.onSurface))),
           ]),
         ),
@@ -379,7 +379,7 @@ class _ChapterTreeState extends State<ChapterTree> {
           child: SizedBox(key: _newBtnKey, width: double.infinity, child: FilledButton.icon(
             onPressed: _showNewMenu,
             icon: const Icon(Icons.add, size: 20),
-            label: const Text('新建', style: TextStyle(fontFamily: 'Manrope', fontSize: 15, fontWeight: FontWeight.w600)),
+            label: const Text('新建', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
             style: FilledButton.styleFrom(
               backgroundColor: AppColors.primary,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.xl)),
@@ -412,7 +412,7 @@ class _ChapterTreeState extends State<ChapterTree> {
           boxShadow: sel ? [BoxShadow(color: Colors.black.withAlpha(8), blurRadius: 2)] : null,
         ),
         child: Text(label, textAlign: TextAlign.center,
-          style: TextStyle(fontFamily: 'Source Serif 4', fontSize: 18,
+          style: TextStyle(fontSize: 18,
               fontWeight: sel ? FontWeight.w700 : FontWeight.w400,
               color: sel ? AppColors.primary : AppColors.onSurfaceVariant)),
       ),
@@ -478,7 +478,7 @@ class _ChapterTreeState extends State<ChapterTree> {
                       });
                     }
                   },
-                  child: Text(v.title, style: TextStyle(fontFamily: 'Manrope', fontSize: 15,
+                  child: Text(v.title, style: TextStyle(fontSize: 15,
                       fontWeight: isActive ? FontWeight.w700 : FontWeight.w600,
                       color: isActive ? AppColors.primary : AppColors.onSurface)),
                 ),
@@ -514,7 +514,7 @@ class _ChapterTreeState extends State<ChapterTree> {
                     border: active ? const Border(left: BorderSide(color: AppColors.secondary, width: 2)) : null,
                   ),
                   child: Row(children: [
-                    Expanded(child: Text(c.title, style: TextStyle(fontFamily: 'Manrope', fontSize: 15,
+                    Expanded(child: Text(c.title, style: TextStyle(fontSize: 15,
                         fontWeight: FontWeight.w400,
                         color: active ? AppColors.primary : AppColors.onSurfaceVariant))),
                     Builder(builder: (ctx) => InkWell(

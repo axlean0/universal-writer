@@ -56,14 +56,14 @@ class BookCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                    fontFamily: 'Manrope', fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.onSurface,
+                    fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.onSurface,
                   ),
                 ),
                 const SizedBox(height: 4),
                 Text(
                   '${_formatWordCount(book.wordCount)} WORDS',
                   style: const TextStyle(
-                    fontFamily: 'Manrope', fontSize: 12, fontWeight: FontWeight.w600, letterSpacing: 0.6, color: AppColors.outline,
+                    fontSize: 12, fontWeight: FontWeight.w600, letterSpacing: 0.6, color: AppColors.outline,
                   ),
                 ),
               ],
@@ -111,7 +111,6 @@ class BookCard extends StatelessWidget {
                 book.title,
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  fontFamily: 'Source Serif 4',
                   fontSize: 18,
                   fontWeight: FontWeight.w600,
                   height: 30 / 18,
@@ -252,7 +251,7 @@ class BookCardHorizontal extends StatelessWidget {
                   Text(
                     book.title,
                     style: const TextStyle(
-                      fontFamily: 'Manrope', fontSize: 17, fontWeight: FontWeight.w600, color: AppColors.onSurface,
+                      fontSize: 17, fontWeight: FontWeight.w600, color: AppColors.onSurface,
                     ),
                   ),
                   if (book.description.isNotEmpty) ...[
@@ -262,7 +261,7 @@ class BookCardHorizontal extends StatelessWidget {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        fontFamily: 'Manrope', fontSize: 13, color: AppColors.onSurfaceVariant, height: 1.4,
+                        fontSize: 13, color: AppColors.onSurfaceVariant, height: 1.4,
                       ),
                     ),
                   ],
@@ -374,7 +373,7 @@ class CreateNewBookCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 24),
                     const Text('创建新的作品',
-                      style: TextStyle(fontFamily: 'Manrope', fontSize: 24, fontWeight: FontWeight.w600, color: AppColors.onSurface),
+                      style: TextStyle(fontSize: 24, fontWeight: FontWeight.w600, color: AppColors.onSurface),
                     ),
                   ],
                 ),
@@ -417,7 +416,7 @@ class CreateNewBookRow extends StatelessWidget {
             ),
             const SizedBox(width: 16),
             const Text('创建新的作品',
-              style: TextStyle(fontFamily: 'Manrope', fontSize: 18, fontWeight: FontWeight.w600, color: AppColors.onSurface),
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: AppColors.onSurface),
             ),
           ],
         ),

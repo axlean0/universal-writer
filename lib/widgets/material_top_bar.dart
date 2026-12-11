@@ -104,10 +104,10 @@ class _MaterialTopBarState extends State<MaterialTopBar> {
                   controller: _ctrl, focusNode: _focus,
                   onChanged: widget.onSearch,
                   onTap: () => setState(() => _panelOpen = true),
-                  style: const TextStyle(fontFamily: 'Manrope', fontSize: 15, color: AppColors.onSurface),
+                  style: const TextStyle(fontSize: 15, color: AppColors.onSurface),
                   decoration: const InputDecoration(
                     hintText: '搜索素材',
-                    hintStyle: TextStyle(fontFamily: 'Manrope', fontSize: 15, color: AppColors.outline),
+                    hintStyle: TextStyle(fontSize: 15, color: AppColors.outline),
                     border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none,
                     filled: false, isDense: true, contentPadding: EdgeInsets.symmetric(vertical: 8),
                   ),

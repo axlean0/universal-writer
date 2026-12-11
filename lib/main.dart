@@ -73,7 +73,7 @@ class _UniversalWriterAppState extends State<UniversalWriterApp> {
         );
       default:
         return const Scaffold(
-          body: Center(child: Text('页面开发中...', style: TextStyle(fontFamily: 'Manrope', fontSize: 18))),
+          body: Center(child: Text('页面开发中...', style: TextStyle(fontSize: 18))),
         );
     }
   }

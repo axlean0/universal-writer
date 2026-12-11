@@ -78,7 +78,7 @@ class _DramaOutlinePageState extends State<DramaOutlinePage> {
           constraints: const BoxConstraints(maxWidth: 672),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             // Title
-            Text(_title, style: const TextStyle(fontFamily: 'Manrope', fontSize: 28,
+            Text(_title, style: const TextStyle(fontSize: 28,
                 fontWeight: FontWeight.w700, height: 36 / 28, color: AppColors.primary)),
             const SizedBox(height: 24),
             // Content area
@@ -86,11 +86,11 @@ class _DramaOutlinePageState extends State<DramaOutlinePage> {
               controller: _ctrl,
               readOnly: widget.readOnly,
               maxLines: null,
-              style: const TextStyle(fontFamily: 'Source Serif 4', fontSize: 18,
+              style: const TextStyle(fontSize: 18,
                   fontWeight: FontWeight.w400, height: 1.8, color: AppColors.onSurfaceVariant),
               decoration: const InputDecoration(
                 hintText: '在此编写大纲...',
-                hintStyle: TextStyle(fontFamily: 'Source Serif 4', fontSize: 18,
+                hintStyle: TextStyle(fontSize: 18,
                     color: AppColors.outlineVariant, height: 1.8),
                 border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none,
                 filled: false, isDense: true, contentPadding: EdgeInsets.zero,
