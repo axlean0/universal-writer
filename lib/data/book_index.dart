@@ -80,9 +80,8 @@ class BookIndex {
       if (!row.name.toLowerCase().endsWith('.txt')) continue;
       final path = joinPath(root, row.name);
       final title = row.name.substring(0, row.name.length - 4);
-      final words = row.size > 8 * 1024 * 1024
-          ? 0
-          : await _countFileWords(path);
+      // 大文件也照算（8MB 的小说很正常），算不动只是慢一点
+      final words = await _countFileWords(path);
       entries.add(BookEntry(
         dir: '',
         txtPath: path,

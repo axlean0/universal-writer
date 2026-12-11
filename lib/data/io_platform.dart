@@ -4,6 +4,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'gbk_table.dart';
+
 import 'package:path_provider/path_provider.dart';
 
 /// 数据根目录（惰性计算并缓存）。
@@ -114,15 +116,17 @@ Future<String?> readTextFile(String path) async {
   return null;
 }
 
-/// 按 UTF-8 读文本；编码不认识（比如 GBK 小说）时返回 null，不抛异常。
+/// 读文本：先按 UTF-8 解，失败再按 GBK 解（网上下载的中文 txt 多半是 GBK）。
+/// 两种都读不了才返回 null，不抛异常。
 Future<String?> readTextFileLenient(String path) async {
   final file = File(path);
   if (!await file.exists()) return null;
+  final bytes = await file.readAsBytes();
   try {
-    final bytes = await file.readAsBytes();
     return utf8.decode(bytes);
   } catch (_) {
-    return null;
+    // 不是 UTF-8，按 GBK 再试一次
+    return decodeGbk(bytes);
   }
 }
 
