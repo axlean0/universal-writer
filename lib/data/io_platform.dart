@@ -253,6 +253,17 @@ Future<bool> renamePath(String from, String to) async {
   return true;
 }
 
+/// 复制文件到目标路径。目标已存在时返回 false，不覆盖。
+Future<bool> copyFile(String source, String dest) async {
+  final src = File(source);
+  if (!await src.exists()) return false;
+  if (await pathExists(dest)) return false;
+  final parent = File(dest).parent;
+  if (!await parent.exists()) await parent.create(recursive: true);
+  await src.copy(dest);
+  return true;
+}
+
 /// 新建文本文件。已存在时返回 false，不覆盖。
 Future<bool> createTextFile(String path, String content) async {
   final file = File(path);

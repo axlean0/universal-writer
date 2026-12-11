@@ -191,6 +191,28 @@ class FileSystemService {
     return createTextFile(joinPath(parentDir, fileName), '');
   }
 
+  // ── 导入 ──
+
+  /// 把外部文件复制进目标目录。重名时自动加 (1)(2)，返回最终路径或 null。
+  static Future<String?> importFile(String sourcePath, String targetDir) async {
+    final name = sourcePath.split(RegExp(r'[\\/]')).last;
+    if (name.isEmpty) return null;
+
+    var candidate = joinPath(targetDir, name);
+    var index = 1;
+    while (await pathExists(candidate)) {
+      final dot = name.lastIndexOf('.');
+      final base = dot <= 0 ? name : name.substring(0, dot);
+      final ext = dot <= 0 ? '' : name.substring(dot);
+      candidate = joinPath(targetDir, '$base ($index)$ext');
+      index++;
+      if (index > 999) return null;
+    }
+
+    final ok = await copyFile(sourcePath, candidate);
+    return ok ? candidate : null;
+  }
+
   // ── 改名 ──
 
   static Future<bool> rename(FileNode node, String newName) async {

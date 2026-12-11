@@ -20,6 +20,13 @@ add_executable(${BINARY_NAME} WIN32
 # that need different build settings.
 apply_standard_settings(${BINARY_NAME})
 
+# 源码里有中文注释，按 UTF-8 编译，否则 MSVC 会用系统代码页(936)读成乱码导致编译失败。
+target_compile_options(${BINARY_NAME} PRIVATE /utf-8)
+
+# 导入功能用到系统文件对话框与拖放，需要这两个系统库。
+target_link_libraries(${BINARY_NAME} PRIVATE "comdlg32.lib" "shell32.lib")
+
+
 # Add preprocessor definitions for the build version.
 target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION=\"${FLUTTER_VERSION}\"")
 target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION_MAJOR=${FLUTTER_VERSION_MAJOR}")

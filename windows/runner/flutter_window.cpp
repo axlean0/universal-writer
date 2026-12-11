@@ -1,8 +1,81 @@
 #include "flutter_window.h"
 
+#include <commdlg.h>
+#include <flutter/encodable_value.h>
+#include <flutter/method_channel.h>
+#include <flutter/standard_method_codec.h>
+#include <shellapi.h>
+
 #include <optional>
+#include <string>
+#include <vector>
 
 #include "flutter/generated_plugin_registrant.h"
+
+namespace {
+
+// 宽字符 -> UTF-8，交给 Dart 侧使用。
+std::string ToUtf8(const std::wstring& wide) {
+  if (wide.empty()) return std::string();
+  int size = WideCharToMultiByte(CP_UTF8, 0, wide.c_str(),
+                                 static_cast<int>(wide.size()), nullptr, 0,
+                                 nullptr, nullptr);
+  std::string out(size, 0);
+  WideCharToMultiByte(CP_UTF8, 0, wide.c_str(),
+                      static_cast<int>(wide.size()), out.data(), size, nullptr,
+                      nullptr);
+  return out;
+}
+
+// 弹出系统文件选择框，支持多选。取消时返回空。
+std::vector<std::string> ShowOpenFilesDialog(HWND owner) {
+  const int kBufferChars = 65536;
+  std::vector<wchar_t> buffer(kBufferChars, 0);
+
+  OPENFILENAMEW ofn = {};
+  ofn.lStructSize = sizeof(ofn);
+  ofn.hwndOwner = owner;
+  ofn.lpstrFilter =
+      L"所有文件\0*.*\0文本文件\0*.txt\0Word 文档\0*.doc;*.docx\0\0";
+  ofn.lpstrFile = buffer.data();
+  ofn.nMaxFile = kBufferChars;
+  ofn.lpstrTitle = L"选择要导入的文件";
+  ofn.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST |
+              OFN_ALLOWMULTISELECT | OFN_NOCHANGEDIR;
+
+  if (!GetOpenFileNameW(&ofn)) return {};
+
+  // 多选时缓冲区格式：目录\0文件1\0文件2\0\0
+  std::wstring dir(buffer.data());
+  const wchar_t* p = buffer.data() + dir.size() + 1;
+  std::vector<std::string> paths;
+  if (*p == L'\0') {
+    paths.push_back(ToUtf8(dir));
+  } else {
+    while (*p != L'\0') {
+      std::wstring name(p);
+      paths.push_back(ToUtf8(dir + L"\\" + name));
+      p += name.size() + 1;
+    }
+  }
+  return paths;
+}
+
+// 读取一次拖放事件里的文件路径。
+std::vector<std::string> ReadDroppedFiles(HDROP drop) {
+  std::vector<std::string> paths;
+  UINT count = DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0);
+  for (UINT i = 0; i < count; i++) {
+    UINT length = DragQueryFileW(drop, i, nullptr, 0);
+    std::vector<wchar_t> name(length + 1, 0);
+    if (DragQueryFileW(drop, i, name.data(), length + 1) > 0) {
+      paths.push_back(ToUtf8(std::wstring(name.data())));
+    }
+  }
+  return paths;
+}
+
+}  // namespace
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
@@ -27,6 +100,30 @@ bool FlutterWindow::OnCreate() {
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
+  // 导入用的通道：原生文件选择框 + 接收系统拖放。
+  import_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(), "universal_writer/import",
+          &flutter::StandardMethodCodec::GetInstance());
+  import_channel_->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+                 result) {
+        if (call.method_name() == "pickFiles") {
+          auto paths = ShowOpenFilesDialog(GetHandle());
+          flutter::EncodableList list;
+          for (const auto& path : paths) {
+            list.push_back(flutter::EncodableValue(path));
+          }
+          result->Success(flutter::EncodableValue(list));
+        } else {
+          result->NotImplemented();
+        }
+      });
+
+  // 允许把文件从资源管理器拖进窗口。
+  DragAcceptFiles(GetHandle(), TRUE);
+
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();
   });
@@ -42,6 +139,10 @@ bool FlutterWindow::OnCreate() {
 void FlutterWindow::OnDestroy() {
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
+  }
+  if (import_channel_) {
+    import_channel_->SetMethodCallHandler(nullptr);
+    import_channel_ = nullptr;
   }
 
   Win32Window::OnDestroy();
@@ -62,6 +163,22 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   }
 
   switch (message) {
+    case WM_DROPFILES: {
+      auto drop = reinterpret_cast<HDROP>(wparam);
+      auto paths = ReadDroppedFiles(drop);
+      DragFinish(drop);
+      if (import_channel_ && !paths.empty()) {
+        flutter::EncodableList list;
+        for (const auto& path : paths) {
+          list.push_back(flutter::EncodableValue(path));
+        }
+        import_channel_->InvokeMethod(
+            "filesDropped",
+            std::make_unique<flutter::EncodableValue>(
+                flutter::EncodableValue(list)));
+      }
+      return 0;
+    }
     case WM_FONTCHANGE:
       flutter_controller_->engine()->ReloadSystemFonts();
       break;

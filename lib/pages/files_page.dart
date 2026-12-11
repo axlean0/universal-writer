@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:io' show Platform;
 
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../models/file_item.dart';
 import '../data/file_system_service.dart';
+import '../data/import_bridge.dart';
 import '../data/io_adapter.dart' show joinPath;
 import '../widgets/sidebar.dart';
 import '../widgets/file_top_bar.dart';
@@ -114,10 +116,57 @@ class _FilesPageState extends State<FilesPage> {
     );
   }
 
+  StreamSubscription<List<String>>? _dropSub;
+
   @override
   void initState() {
     super.initState();
     _load();
+    // 从资源管理器把文件拖进窗口也能导入
+    _dropSub = ImportBridge.droppedFiles.listen((paths) {
+      if (mounted) _importPaths(paths);
+    });
+  }
+
+  @override
+  void dispose() {
+    _dropSub?.cancel();
+    super.dispose();
+  }
+
+  // ── 导入 ──
+
+  /// 点「导入」：弹系统文件选择框。
+  Future<void> _pickAndImport() async {
+    final paths = await ImportBridge.pickFiles();
+    if (paths.isEmpty) return;
+    await _importPaths(paths);
+  }
+
+  /// 把外部文件复制进当前文件夹（选择框与拖拽共用）。
+  Future<void> _importPaths(List<String> paths) async {
+    if (paths.isEmpty) return;
+    final target = _currentDir ?? _rootDir;
+    final targetName = _atRoot
+        ? '全部作品'
+        : target.split(Platform.pathSeparator).last;
+    final names = paths.map((p) => p.split(RegExp(r'[\\/]')).last).toList();
+    final preview = names.take(8).join('\n') +
+        (names.length > 8 ? '\n…等共 ${names.length} 个文件' : '');
+
+    final ok = await _confirm('导入 ${paths.length} 个文件', '将复制到「$targetName」：\n\n$preview');
+    if (!ok) return;
+
+    var failed = 0;
+    for (final path in paths) {
+      final result = await FileSystemService.importFile(path, target);
+      if (result == null) failed++;
+    }
+    if (!mounted) return;
+    _toast(failed == 0
+        ? '已导入 ${paths.length} 个文件'
+        : '${paths.length - failed} 个导入成功，$failed 个失败');
+    await _load();
   }
 
   Future<void> _load() async {
@@ -479,7 +528,7 @@ class _FilesPageState extends State<FilesPage> {
               onToggleBatchMode: _toggleBatchMode,
               currentSort: _sortMode,
               onSortChanged: (s) => setState(() => _sortMode = s),
-              onImportTap: () => _toast('导入功能还没接：选择外部文件需要系统文件对话框'),
+              onImportTap: _pickAndImport,
               onOpenFile: (item) {
                 final node = _nodeById(item.id);
                 if (node != null) _enter(node);

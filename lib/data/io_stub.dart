@@ -47,4 +47,6 @@ Future<bool> deletePath(String path) async => false;
 
 Future<bool> createTextFile(String path, String content) async => false;
 
+Future<bool> copyFile(String source, String dest) async => false;
+
 Future<bool> openInSystemFileManager(String path) async => false;
