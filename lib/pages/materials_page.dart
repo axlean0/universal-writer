@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart' hide MaterialType;
 import '../theme/app_theme.dart';
+import '../data/import_bridge.dart';
+import '../data/material_index.dart';
 import '../models/material_item.dart';
 import '../widgets/sidebar.dart';
 import '../widgets/material_top_bar.dart';
 import '../widgets/material_card.dart';
-import '../widgets/upload_material_dialog.dart';
+import '../data/file_system_service.dart' show TrashEntry;
 import '../widgets/batch_bar.dart';
 
 enum MaterialViewMode { list, grid, grouped, type }
@@ -37,39 +39,44 @@ class _MaterialsPageState extends State<MaterialsPage> {
   @override
   void initState() {
     super.initState();
-    _addSampleData();
+    _load();
   }
 
-  void _addSampleData() {
-    final now = DateTime.now();
-    _items = [
-      MaterialItem(id: 'm1', name: '世界观设定集', type: MaterialType.document,
-        description: '关于异世界的完整世界观设定', size: 25600, group: '世界观素材',
-        uploadedAt: now.subtract(const Duration(days: 60)), lastOpenedAt: now.subtract(const Duration(hours: 5))),
-      MaterialItem(id: 'm2', name: '角色插画.png', type: MaterialType.image,
-        description: '主人公设定图', size: 2048000, group: '角色素材',
-        uploadedAt: now.subtract(const Duration(days: 45)), lastOpenedAt: now.subtract(const Duration(days: 2))),
-      MaterialItem(id: 'm3', name: '古代地图参考.pdf', type: MaterialType.pdf,
-        description: '唐代长安城地图', size: 5120000, group: '考据资料',
-        uploadedAt: now.subtract(const Duration(days: 30)), lastOpenedAt: now.subtract(const Duration(days: 1))),
-      MaterialItem(id: 'm4', name: '主题曲demo.mp3', type: MaterialType.audio,
-        description: '作品主题曲小样', size: 4096000, group: '音频素材',
-        uploadedAt: now.subtract(const Duration(days: 20)), lastOpenedAt: now.subtract(const Duration(days: 7))),
-      MaterialItem(id: 'm5', name: '场景概念视频.mp4', type: MaterialType.video,
-        description: '关键场景概念动画', size: 25600000, group: '视觉素材',
-        uploadedAt: now.subtract(const Duration(days: 14)), lastOpenedAt: now.subtract(const Duration(days: 3))),
-      MaterialItem(id: 'm6', name: '参考资料合集.zip', type: MaterialType.other,
-        description: '各类型写作参考', size: 10240000, group: '考据资料',
-        uploadedAt: now.subtract(const Duration(days: 7)), lastOpenedAt: now.subtract(const Duration(days: 1))),
-    ];
-
-    _trash = [
-      MaterialItem(id: 't1', name: '废弃参考图.png', type: MaterialType.image,
-        size: 512000, group: '角色素材',
-        uploadedAt: now.subtract(const Duration(days: 10)), lastOpenedAt: now.subtract(const Duration(days: 5)),
-        deletedAt: now.subtract(const Duration(days: 3))),
-    ];
+  /// 素材数据来自磁盘：作品内 `素材/` + 数据根的全局 `素材/`。
+  Future<void> _load() async {
+    try {
+      final entries = await MaterialIndex.scan();
+      final trash = await MaterialIndex.trash();
+      if (!mounted) return;
+      setState(() {
+        _entries = {for (final e in entries) e.path: e};
+        _items = [for (final e in entries) e.toItem()];
+        _trashEntries = {for (final t in trash) t.relativePath: t};
+        _trash = [
+          for (final t in trash)
+            MaterialItem(
+              id: t.relativePath,
+              name: t.name,
+              type: MaterialIndex.typeOf(t.name),
+              group: t.relativePath.contains('/') ? t.relativePath.split('/')[1] : '未归属',
+              uploadedAt: t.deletedAt,
+              lastOpenedAt: t.deletedAt,
+              deletedAt: t.deletedAt,
+            ),
+        ];
+      });
+    } catch (e) {
+      if (!mounted) return;
+      _toast('读取素材失败：$e');
+    }
   }
+
+  /// 路径 → 素材条目 / 回收站记录
+  Map<String, MaterialEntry> _entries = {};
+  Map<String, TrashEntry> _trashEntries = {};
+
+  void _toast(String msg) =>
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
 
   List<MaterialItem> get _filtered {
     var list = List<MaterialItem>.from(_items);
@@ -83,7 +90,7 @@ class _MaterialsPageState extends State<MaterialsPage> {
     return list;
   }
 
-  List<String> get _groupNames => _items.map((i) => i.group).toSet().toList();
+
   int _countByType(MaterialType t) => _items.where((i) => i.type == t).length;
   int get _docCount => _countByType(MaterialType.document);
   int get _pdfCount => _countByType(MaterialType.pdf);
@@ -97,24 +104,77 @@ class _MaterialsPageState extends State<MaterialsPage> {
     return latest;
   }
 
-  void _upload(MaterialItem item) => setState(() => _items.insert(0, item));
-  void _delete(MaterialItem item) {
-    setState(() { _items.removeWhere((i) => i.id == item.id); _trash.add(item.copyWith(deletedAt: DateTime.now())); });
+  /// 上传素材：选文件 → 选择归属（某作品 / 全局）→ 复制进对应素材目录。
+  Future<void> _uploadMaterial() async {
+    final paths = await ImportBridge.pickFiles();
+    if (paths.isEmpty || !mounted) return;
+
+    final works = await MaterialIndex.workNames();
+    if (!mounted) return;
+    final target = await showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('放到哪里？'),
+        children: [
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(ctx, ''),
+            child: const Text('未归属（全局素材）'),
+          ),
+          ...works.map((w) => SimpleDialogOption(
+                onPressed: () => Navigator.pop(ctx, w),
+                child: Text('作品：$w'),
+              )),
+        ],
+      ),
+    );
+    if (target == null) return;
+
+    final count =
+        await MaterialIndex.upload(paths, workTitle: target.isEmpty ? null : target);
+    if (!mounted) return;
+    _toast(count == 0 ? '上传失败：文件可能被占用' : '已上传 $count 个素材');
+    await _load();
   }
-  void _restore(MaterialItem item) {
-    setState(() { _trash.removeWhere((i) => i.id == item.id); _items.add(item.copyWith(deletedAt: null)); });
+
+  Future<void> _delete(MaterialItem item) async {
+    final entry = _entries[item.id];
+    if (entry == null) return;
+    final ok = await MaterialIndex.delete(entry);
+    if (!mounted) return;
+    if (!ok) {
+      _toast('删除失败：文件可能被占用');
+      return;
+    }
+    await _load();
   }
+
+  Future<void> _restore(MaterialItem item) async {
+    final entry = _trashEntries[item.id];
+    if (entry == null) return;
+    final ok = await MaterialIndex.restore(entry);
+    if (!mounted) return;
+    if (!ok) _toast('恢复失败：原位置已有同名文件');
+    await _load();
+  }
+
   Future<void> _deleteForever(MaterialItem item) async {
     // 彻底删除不可恢复，必须二次确认
     final sure = await _confirm('彻底删除素材', '「${item.name}」将被永久删除，无法恢复。确定吗？');
     if (!sure) return;
-    setState(() => _trash.removeWhere((i) => i.id == item.id));
+    final entry = _trashEntries[item.id];
+    if (entry != null) await MaterialIndex.deleteForever(entry);
+    if (!mounted) return;
+    await _load();
   }
 
   Future<void> _clearTrash() async {
     final sure = await _confirm('清空回收站', '回收站里的所有素材都会被永久删除，无法恢复。');
     if (!sure) return;
-    setState(() => _trash.clear());
+    for (final entry in _trashEntries.values) {
+      await MaterialIndex.deleteForever(entry);
+    }
+    if (!mounted) return;
+    await _load();
   }
 
   /// 通用二次确认弹窗。
@@ -148,7 +208,8 @@ class _MaterialsPageState extends State<MaterialsPage> {
     });
   }
   void _openItem(MaterialItem item) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('打开: ${item.name}')));
-  void _showUpload() => showDialog(context: context, builder: (_) => UploadMaterialDialog(groups: _groupNames, onUpload: _upload));
+  // 上传不再弹元数据表单，直接选文件 + 选归属
+  Future<void> _showUpload() => _uploadMaterial();
 
   void _showContextMenu(MaterialItem item) {
     showDialog(
