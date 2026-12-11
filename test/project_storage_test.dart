@@ -143,65 +143,103 @@ void main() {
   // ── 书架：扫描 / 新建 / 回收站 ──
 
   test('书架扫描：读出磁盘上的作品摘要，字数由正文汇总', () async {
-    final books = await BookIndex.scan();
-    final demo = books.firstWhere((b) => b.id == 'book_001');
-    expect(demo.title, '创作一号');
-    expect(demo.wordCount, greaterThan(0));
-    expect(demo.group, '未分类');
-    expect(demo.type, BookType.book);
+    final entries = await BookIndex.scan();
+    final demo = entries.firstWhere((e) => e.book.id == 'book_001');
+    expect(demo.book.title, '创作一号');
+    expect(demo.book.wordCount, greaterThan(0));
+    expect(demo.book.group, '未分类');
+    expect(demo.book.type, BookType.book);
+    // 这部作品是本文件前面用 ProjectStorage 直接建的，目录沿用当时的命名
+    expect(demo.dir, endsWith('book_001'));
   });
 
-  test('新建作品：磁盘上真出现目录，扫描能读回来', () async {
+  test('新建作品：目录用作品名，磁盘上真出现，扫描能读回来', () async {
     final created = await BookIndex.create(
       title: '测试新书',
       description: '一句简介',
       group: '长篇小说',
       type: BookType.article,
     );
-    expect(created.id, startsWith('book_'));
-    expect(Directory(io.joinPath(await ProjectStorage.booksRoot(), created.id)).existsSync(), isTrue);
+    expect(created.book.id, startsWith('book_'));
+    expect(created.dir, endsWith('测试新书'));
+    expect(Directory(created.dir).existsSync(), isTrue);
 
-    final books = await BookIndex.scan();
-    final found = books.firstWhere((b) => b.id == created.id);
-    expect(found.title, '测试新书');
-    expect(found.description, '一句简介');
-    expect(found.group, '长篇小说');
-    expect(found.type, BookType.article);
-    expect(found.wordCount, 0);
+    final entries = await BookIndex.scan();
+    final found = entries.firstWhere((e) => e.book.id == created.book.id);
+    expect(found.book.title, '测试新书');
+    expect(found.book.description, '一句简介');
+    expect(found.book.group, '长篇小说');
+    expect(found.book.type, BookType.article);
+    expect(found.book.wordCount, 0);
+  });
+
+  test('同名作品：目录自动加 (1)，不互相覆盖', () async {
+    final a = await BookIndex.create(title: '重名测试');
+    final b = await BookIndex.create(title: '重名测试');
+    expect(a.dir, isNot(b.dir));
+    expect(b.dir, endsWith('重名测试 (1)'));
+  });
+
+  test('改书名：文件夹跟着改名', () async {
+    final created = await BookIndex.create(title: '改名前');
+    final renamed = await BookIndex.renameTitle(created, '改名后');
+    expect(renamed, isNotNull);
+    expect(Directory(created.dir).existsSync(), isFalse, reason: '旧目录应已移走');
+    expect(renamed!.dir, endsWith('改名后'));
+    expect(File(io.joinPath(renamed.dir, '作品.json')).existsSync(), isTrue);
   });
 
   test('删除进回收站 → 恢复 → 彻底删除', () async {
     final created = await BookIndex.create(title: '待删除的书');
 
     // 删除：从书架消失，进回收站
-    final trashDir = await BookIndex.moveToTrash(created.id);
-    expect(trashDir, isNotNull);
-    var books = await BookIndex.scan();
-    expect(books.any((b) => b.id == created.id), isFalse);
+    final trashPath = await BookIndex.moveToTrash(created);
+    expect(trashPath, isNotNull);
+    var entries = await BookIndex.scan();
+    expect(entries.any((e) => e.book.id == created.book.id), isFalse);
 
     var trash = await BookIndex.scanTrash();
-    final entry = trash.firstWhere((e) => e.book.id == created.id);
-    expect(entry.book.deletedAt, isNotNull);
+    final entry = trash.firstWhere((e) => e.book?.id == created.book.id);
+    expect(entry.book!.deletedAt, isNotNull);
+    expect(entry.relativePath, startsWith('作品/'));
 
-    // 恢复：回到书架
-    expect(await BookIndex.restore(entry.dir, created.id), isTrue);
-    books = await BookIndex.scan();
-    expect(books.any((b) => b.id == created.id), isTrue);
+    // 恢复：回到书架，且目录名还是作品名
+    expect(await BookIndex.restore(entry), isTrue);
+    entries = await BookIndex.scan();
+    expect(entries.any((e) => e.book.id == created.book.id), isTrue);
     trash = await BookIndex.scanTrash();
-    expect(trash.any((e) => e.book.id == created.id), isFalse);
+    expect(trash.any((e) => e.book?.id == created.book.id), isFalse);
 
     // 再删一次，然后彻底删除
-    final again = await BookIndex.moveToTrash(created.id);
-    expect(again, isNotNull);
-    expect(await BookIndex.deleteForever(again!), isTrue);
-    trash = await BookIndex.scanTrash();
-    expect(trash.any((e) => e.book.id == created.id), isFalse);
-    expect(Directory(again).existsSync(), isFalse);
+    final again = await BookIndex.scan();
+    final againEntry = again.firstWhere((e) => e.book.id == created.book.id);
+    final againPath = await BookIndex.moveToTrash(againEntry);
+    expect(againPath, isNotNull);
+    final againTrash = (await BookIndex.scanTrash())
+        .firstWhere((e) => e.book?.id == created.book.id);
+    expect(await BookIndex.deleteForever(againTrash), isTrue);
+    expect(Directory(againPath!).existsSync(), isFalse);
   });
 
   test('回收站目录不会被当成作品上架', () async {
-    final books = await BookIndex.scan();
-    expect(books.any((b) => b.id == ProjectStorage.trashDirName), isFalse);
-    expect(books.any((b) => b.title == ProjectStorage.trashDirName), isFalse);
+    final entries = await BookIndex.scan();
+    expect(entries.any((e) => e.book.id == ProjectStorage.trashDirName), isFalse);
+    expect(entries.any((e) => e.book.title == ProjectStorage.trashDirName), isFalse);
+  });
+
+  test('结构迁移：ID 命名的旧目录会改成作品名', () async {
+    // 造一个旧结构：作品/book_999/作品.json
+    final booksRoot = await ProjectStorage.booksRoot();
+    final legacy = io.joinPath(booksRoot, 'book_999');
+    await io.ensureDirectory(legacy);
+    await io.writeTextFile(
+      io.joinPath(legacy, '作品.json'),
+      '{"version":1,"id":"book_999","title":"迁移测试","volumes":[]}',
+    );
+
+    final moved = await BookIndex.migrate();
+    expect(moved, isNotEmpty);
+    expect(Directory(legacy).existsSync(), isFalse);
+    expect(Directory(io.joinPath(booksRoot, '迁移测试')).existsSync(), isTrue);
   });
 }

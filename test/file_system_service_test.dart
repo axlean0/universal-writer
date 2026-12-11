@@ -78,7 +78,7 @@ void main() {
     final trash = await FileSystemService.listTrash();
     expect(trash.length, 1);
     expect(trash.first.name, '正文.json');
-    expect(trash.first.relativePath, 'book_001/正文.json');
+    expect(trash.first.relativePath, '作品/book_001/正文.json');
 
     expect(await FileSystemService.restore(trash.first), isTrue);
     expect(File(io.joinPath(bookDir, '正文.json')).existsSync(), isTrue);

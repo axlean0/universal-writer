@@ -48,7 +48,7 @@ class _StatsPageState extends State<StatsPage> {
 
   Future<void> _load() async {
     try {
-      final scanned = await BookIndex.scan();
+      final scanned = [for (final e in await BookIndex.scan()) e.book];
       // 让统计文件里的总字数和磁盘对齐（新导入/外部改动也能算进来）
       await StatsStore.syncTotals({for (final b in scanned) b.id: b.wordCount});
       if (!mounted) return;

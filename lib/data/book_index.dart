@@ -1,11 +1,10 @@
 // 书架数据源：把磁盘上的作品目录扫描成书架摘要。
 //
-// 设计约定（作者已确认）：
-// - Book 是「书架摘要视图」，不落盘、不手写、不做持久化；
-//   每次进入书架都从磁盘扫描重建，不存在第二份真源；
-// - 不建全局 index.json（那会变成真正的双写）；
-// - Book 与 EditorBook 通过同一个 bookId 对应；
-// - 删除一律进回收站（作品/_回收站/<时间戳>/<bookId>/），不做物理删除。
+// 目录约定（作者已确认）：
+// - 作品文件夹直接用**作品名**（重名自动加 (1)(2)），ID 存在 作品.json 里；
+// - 回收站统一放在数据根目录下 `<数据根>/_回收站/<时间戳>/<编码后的相对路径>`，
+//   作品和素材共用；记录用 URL 编码压成一个名字，保证整条记录可整体搬运；
+// - Book 是「书架摘要视图」，不落盘、不手写、不做持久化，每次进书架重新扫描。
 import 'dart:convert';
 
 import '../models/book.dart';
@@ -14,12 +13,38 @@ import '../models/editor_models.dart';
 import 'io_adapter.dart';
 import 'project_storage.dart';
 
-/// 回收站里的一条记录：摘要 + 它在磁盘上的实际目录。
-class TrashEntry {
+/// 一部作品：摘要 + 它在磁盘上的目录。
+class BookEntry {
   final Book book;
   final String dir;
 
-  const TrashEntry({required this.book, required this.dir});
+  const BookEntry({required this.book, required this.dir});
+}
+
+/// 回收站里的一条记录。
+class TrashEntry {
+  final Book? book;
+
+  /// 原始名字（不含路径）。
+  final String name;
+
+  /// 相对于数据根的原始路径（用 `/` 分隔）。
+  final String relativePath;
+
+  /// 回收站里的绝对路径。
+  final String trashPath;
+
+  final bool isDirectory;
+  final DateTime deletedAt;
+
+  const TrashEntry({
+    this.book,
+    required this.name,
+    required this.relativePath,
+    required this.trashPath,
+    required this.isDirectory,
+    required this.deletedAt,
+  });
 }
 
 class BookIndex {
@@ -28,30 +53,40 @@ class BookIndex {
   // ── 扫描 ──
 
   /// 扫描全部作品。读不出 / 解析失败的作品会被跳过，不影响其它作品上架。
-  static Future<List<Book>> scan() async {
+  static Future<List<BookEntry>> scan() async {
     final root = await ProjectStorage.booksRoot();
-    final books = <Book>[];
+    final entries = <BookEntry>[];
     for (final name in await listSubDirectories(root)) {
       if (name == ProjectStorage.trashDirName) continue;
-      final book = await _readSummary(joinPath(root, name));
-      if (book != null) books.add(book);
+      final dir = joinPath(root, name);
+      final book = await _readSummary(dir);
+      if (book != null) entries.add(BookEntry(book: book, dir: dir));
     }
-    return books;
+    return entries;
   }
 
-  /// 扫描回收站。结构：`_回收站/时间戳/bookId/`
+  /// 扫描回收站。结构：`<数据根>/_回收站/<时间戳>/<编码后的相对路径>`
   static Future<List<TrashEntry>> scanTrash() async {
     final trashRoot = await ProjectStorage.trashRoot();
     final entries = <TrashEntry>[];
     for (final stamp in await listSubDirectories(trashRoot)) {
       final stampDir = joinPath(trashRoot, stamp);
-      final deletedAt = _parseStamp(stamp);
-      for (final name in await listSubDirectories(stampDir)) {
-        final dir = joinPath(stampDir, name);
-        final book = await _readSummary(dir, deletedAt: deletedAt);
-        if (book != null) entries.add(TrashEntry(book: book, dir: dir));
+      final deletedAt = _parseStamp(stamp) ?? DateTime.now();
+      for (final row in await listDirectory(stampDir)) {
+        final relative = Uri.decodeComponent(row.name);
+        final path = joinPath(stampDir, row.name);
+        final book = row.isDirectory ? await _readSummary(path, deletedAt: deletedAt) : null;
+        entries.add(TrashEntry(
+          book: book,
+          name: relative.split('/').last,
+          relativePath: relative,
+          trashPath: path,
+          isDirectory: row.isDirectory,
+          deletedAt: deletedAt,
+        ));
       }
     }
+    entries.sort((a, b) => b.deletedAt.compareTo(a.deletedAt));
     return entries;
   }
 
@@ -109,16 +144,20 @@ class BookIndex {
 
   // ── 新建 ──
 
-  /// 在磁盘上新建一部作品，返回它的书架摘要。
-  /// 失败会抛出，由调用方如实提示，不假装成功。
-  static Future<Book> create({
+  /// 在磁盘上新建一部作品，返回它的书架条目。失败会抛出，由调用方如实提示。
+  static Future<BookEntry> create({
     required String title,
     String description = '',
     String group = '未分类',
     BookType type = BookType.book,
   }) async {
     final bookId = await ProjectStorage.nextBookId();
-    final storage = await ProjectStorage.forBook(bookId);
+    final root = await ProjectStorage.booksRoot();
+    final dir = await ProjectStorage.uniqueDir(
+      root,
+      ProjectStorage.safeDirName(title),
+    );
+    final storage = ProjectStorage.forDirectory(dir);
     final now = DateTime.now();
     storage
       ..description = description
@@ -131,59 +170,160 @@ class BookIndex {
       const <Card>[],
     );
 
-    return Book(
-      id: bookId,
-      title: title,
-      description: description,
-      type: type,
-      wordCount: 0,
-      group: group,
-      createdAt: now,
-      lastEditedAt: now,
+    return BookEntry(
+      dir: dir,
+      book: Book(
+        id: bookId,
+        title: title,
+        description: description,
+        type: type,
+        wordCount: 0,
+        group: group,
+        createdAt: now,
+        lastEditedAt: now,
+      ),
     );
+  }
+
+  /// 改书名：文件夹跟着改名（目录名就是作品名）。
+  static Future<BookEntry?> renameTitle(BookEntry entry, String newTitle) async {
+    final trimmed = newTitle.trim();
+    if (trimmed.isEmpty || trimmed == entry.book.title) return entry;
+
+    final root = await ProjectStorage.booksRoot();
+    final want = ProjectStorage.safeDirName(trimmed);
+    final currentName = entry.dir.split(RegExp(r'[\\/]')).last;
+
+    var dir = entry.dir;
+    if (currentName != want) {
+      var dest = joinPath(root, want);
+      if (await pathExists(dest)) {
+        dest = await ProjectStorage.uniqueDir(root, want);
+      }
+      final moved = await moveDirectory(entry.dir, dest);
+      if (!moved) return null;
+      dir = dest;
+    }
+
+    final ok = await ProjectStorage.forDirectory(dir).renameTitle(trimmed);
+    if (!ok) return null;
+    return BookEntry(book: entry.book.copyWith(title: trimmed), dir: dir);
   }
 
   // ── 回收站 ──
 
-  /// 把作品移入回收站，返回新位置；作品不存在返回 null。
-  static Future<String?> moveToTrash(String bookId) async {
-    final root = await ProjectStorage.booksRoot();
-    final src = joinPath(root, bookId);
-    if (!await pathExists(src)) return null;
+  /// 把作品移入回收站（记录里存相对数据根的路径，方便原样还原）。
+  static Future<String?> moveToTrash(BookEntry entry) async {
+    final dataRoot = await ProjectStorage.dataRoot();
+    final relative = _relative(dataRoot, entry.dir);
+    if (relative.isEmpty) return null;
+    return _moveToTrashByRelative(relative, entry.dir);
+  }
 
-    final stampDir = joinPath(await ProjectStorage.trashRoot(), _stamp(DateTime.now()));
-    final dest = joinPath(stampDir, bookId);
+  static Future<String?> _moveToTrashByRelative(String relative, String src) async {
+    final stampDir = joinPath(
+      await ProjectStorage.trashRoot(),
+      _stamp(DateTime.now()),
+    );
+    final dest = joinPath(stampDir, Uri.encodeComponent(relative));
+    if (await pathExists(dest)) return null;
     final ok = await moveDirectory(src, dest);
     return ok ? dest : null;
   }
 
-  /// 从回收站恢复到书架；书架上已有同 ID 作品时拒绝覆盖。
-  static Future<bool> restore(String trashDir, String bookId) async {
-    final root = await ProjectStorage.booksRoot();
-    final dest = joinPath(root, bookId);
-    if (await pathExists(dest)) return false;
-
-    final ok = await moveDirectory(trashDir, dest);
+  /// 从回收站还原到原位置；原位置已有同名对象时返回 false，不覆盖。
+  static Future<bool> restore(TrashEntry entry) async {
+    final dataRoot = await ProjectStorage.dataRoot();
+    final sep = separatorOf(dataRoot);
+    final target = joinPath(dataRoot, entry.relativePath.replaceAll('/', sep));
+    if (await pathExists(target)) return false;
+    final ok = await moveDirectory(entry.trashPath, target) ||
+        await renamePath(entry.trashPath, target);
     if (!ok) return false;
-
-    // 时间戳目录空了就顺手清掉，避免回收站里堆一串空壳
-    final parent = trashDir.substring(0, trashDir.lastIndexOf(separatorOf(trashDir)));
-    if ((await listSubDirectories(parent)).isEmpty) {
-      await deleteDirectory(parent);
-    }
+    await _pruneEmptyStampDir(entry.trashPath);
     return true;
   }
 
-  /// 永久删除一条回收站记录。
-  static Future<bool> deleteForever(String trashDir) => deleteDirectory(trashDir);
-
-  /// 清空回收站（含残留的时间戳目录）。
-  static Future<void> clearTrash() async {
-    final trashRoot = await ProjectStorage.trashRoot();
-    await deleteDirectory(trashRoot);
+  static Future<bool> deleteForever(TrashEntry entry) async {
+    final ok = await deletePath(entry.trashPath);
+    await _pruneEmptyStampDir(entry.trashPath);
+    return ok;
   }
 
-  // ── 时间戳目录名 ──
+  static Future<void> clearTrash() async {
+    await deleteDirectory(await ProjectStorage.trashRoot());
+  }
+
+  static Future<void> _pruneEmptyStampDir(String path) async {
+    final index = path.lastIndexOf(separatorOf(path));
+    if (index <= 0) return;
+    final parent = path.substring(0, index);
+    if ((await listDirectory(parent)).isEmpty) {
+      await deleteDirectory(parent);
+    }
+  }
+
+  // ── 结构迁移（一次性）──
+
+  /// 把旧结构搬到新结构，返回做过的事（用于日志）：
+  /// 1. `作品/<bookId>/` 改成 `作品/<作品名>/`；
+  /// 2. 旧的 `作品/_回收站` 搬到 `<数据根>/_回收站`。
+  /// 反复执行是安全的。
+  static Future<List<String>> migrate() async {
+    final done = <String>[];
+    final booksRoot = await ProjectStorage.booksRoot();
+    final dataRoot = await ProjectStorage.dataRoot();
+
+    // 1) 旧回收站
+    final legacyTrash = joinPath(booksRoot, ProjectStorage.trashDirName);
+    if (await pathExists(legacyTrash)) {
+      final newTrash = await ProjectStorage.trashRoot();
+      for (final stamp in await listSubDirectories(legacyTrash)) {
+        final src = joinPath(legacyTrash, stamp);
+        final dest = joinPath(newTrash, stamp);
+        await ensureDirectory(dest);
+        for (final child in await listSubDirectories(src)) {
+          await moveDirectory(joinPath(src, child), joinPath(dest, child));
+        }
+        await deleteDirectory(src);
+      }
+      await deleteDirectory(legacyTrash);
+      done.add('旧回收站已迁移到数据根目录');
+    }
+
+    // 2) 作品目录改名
+    for (final name in await listSubDirectories(booksRoot)) {
+      final dir = joinPath(booksRoot, name);
+      final book = await _readSummary(dir);
+      if (book == null) continue; // 不是作品，可能是用户自建文件夹
+      final want = ProjectStorage.safeDirName(book.title);
+      if (name == want) continue;
+      var dest = joinPath(booksRoot, want);
+      if (await pathExists(dest)) {
+        dest = await ProjectStorage.uniqueDir(booksRoot, want);
+      }
+      if (await moveDirectory(dir, dest)) {
+        done.add('$name → ${dest.split(RegExp(r'[\\/]')).last}');
+      }
+    }
+
+    // 3) 数据根目录本身可能还没建
+    if (await pathExists(dataRoot) == false) {
+      await ensureDirectory(dataRoot);
+    }
+    return done;
+  }
+
+  // ── 工具 ──
+
+  static String _relative(String root, String path) {
+    final sep = separatorOf(root);
+    final r = root.endsWith(sep) ? root.substring(0, root.length - 1) : root;
+    if (path.length <= r.length) return '';
+    var rel = path.substring(r.length);
+    if (rel.startsWith(sep)) rel = rel.substring(sep.length);
+    return rel.split(sep).join('/');
+  }
 
   static String _stamp(DateTime t) {
     String p(int v, [int n = 2]) => v.toString().padLeft(n, '0');

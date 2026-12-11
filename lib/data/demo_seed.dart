@@ -23,7 +23,12 @@ class DemoSeed {
     final root = await ProjectStorage.booksRoot();
     if (await pathExists(root)) return; // 目录已存在 → 不是首次启动，不重建
 
-    final storage = await ProjectStorage.forBook(demoBookId);
+    // 目录名就是作品名
+    final dir = await ProjectStorage.uniqueDir(
+      root,
+      ProjectStorage.safeDirName('创作一号'),
+    );
+    final storage = ProjectStorage.forDirectory(dir);
     await storage.save(
       demoBook(id: demoBookId, title: '创作一号'),
       demoCards(),

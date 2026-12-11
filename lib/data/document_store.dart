@@ -77,10 +77,12 @@ class DocumentStore extends ChangeNotifier {
 
   /// 打开一部作品。磁盘上没有时用内存示例兜底，不会立刻建目录，
   /// 只有真正发生写入才落盘（避免「点一下就在磁盘上留下空作品」）。
-  Future<void> openBook(String bookId, {String? fallbackTitle}) async {
+  Future<void> openBook(String bookId, {String? dir, String? fallbackTitle}) async {
     await closeBook();
 
-    final storage = await ProjectStorage.forBook(bookId);
+    final storage = dir != null
+        ? ProjectStorage.forDirectory(dir)
+        : await ProjectStorage.forBook(bookId);
     EditorBook? loaded;
     List<Card> cards = <Card>[];
 
@@ -123,7 +125,12 @@ class DocumentStore extends ChangeNotifier {
     await closeBook();
 
     final bookId = await ProjectStorage.nextBookId();
-    final storage = await ProjectStorage.forBook(bookId);
+    final booksRoot = await ProjectStorage.booksRoot();
+    final dir = await ProjectStorage.uniqueDir(
+      booksRoot,
+      ProjectStorage.safeDirName(title),
+    );
+    final storage = ProjectStorage.forDirectory(dir);
     storage
       ..description = description
       ..group = group

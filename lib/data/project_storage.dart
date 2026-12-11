@@ -41,12 +41,61 @@ class ProjectStorage {
     return joinPath(base, '作品');
   }
 
-  static Future<String> trashRoot() async => joinPath(await booksRoot(), trashDirName);
+  /// 数据根目录（作品、素材、回收站都在它下面）。
+  static Future<String> dataRoot() => resolveWorkspaceRoot();
 
-  /// 作品 ID 直接做目录名（已避开改名、重名、Windows 非法字符三类问题）。
+  /// 回收站统一放在数据根下，作品和素材共用一个。
+  static Future<String> trashRoot() async => joinPath(await dataRoot(), trashDirName);
+
+  /// 直接绑定一个已知的作品目录（目录名现在就是作品名）。
+  static ProjectStorage forDirectory(String dir) => ProjectStorage(dir);
+
+  /// 按作品 ID 找目录：扫描 作品/ 下每个 作品.json 比对 id。
+  /// 找不到时退回旧行为（按 ID 建目录），方便新建作品。
   static Future<ProjectStorage> forBook(String bookId) async {
+    final found = await findDirById(bookId);
+    if (found != null) return ProjectStorage(found);
     final root = await booksRoot();
     return ProjectStorage(joinPath(root, bookId));
+  }
+
+  static Future<String?> findDirById(String bookId) async {
+    final root = await booksRoot();
+    for (final name in await listSubDirectories(root)) {
+      final dir = joinPath(root, name);
+      final raw = await readTextFile(joinPath(dir, fileSkeleton));
+      if (raw == null || raw.trim().isEmpty) continue;
+      try {
+        final json = jsonDecode(raw) as Map<String, dynamic>;
+        if (json['id'] == bookId) return dir;
+      } catch (_) {
+        continue;
+      }
+    }
+    return null;
+  }
+
+  /// 作品名转安全目录名：去掉 Windows 不允许的字符，过长的截断。
+  static String safeDirName(String title) {
+    var name = title
+        .replaceAll(RegExp(r'[\\/:*?"<>|]'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (name.isEmpty) name = '未命名作品';
+    if (name.length > 40) name = name.substring(0, 40);
+    return name;
+  }
+
+  /// 在 [root] 下取一个不冲突的目录名：`名字`、`名字 (1)`、`名字 (2)`…
+  static Future<String> uniqueDir(String root, String base) async {
+    var candidate = joinPath(root, base);
+    var index = 1;
+    while (await pathExists(candidate)) {
+      candidate = joinPath(root, '$base ($index)');
+      index++;
+      if (index > 9999) break;
+    }
+    return candidate;
   }
 
   String _path(String name) => joinPath(bookDir, name);
@@ -58,11 +107,18 @@ class ProjectStorage {
   static Future<String> nextBookId() async {
     var max = 0;
 
+    // 目录名现在是作品名，ID 只能从 作品.json 里读
     Future<void> scan(String dir) async {
-      final name = dir.split(RegExp(r'[\\/]')).last;
-      if (!await pathExists(joinPath(dir, fileSkeleton))) return;
-      final seq = IdGenerator.seqOf(name);
-      if (seq > max) max = seq;
+      final raw = await readTextFile(joinPath(dir, fileSkeleton));
+      if (raw == null || raw.trim().isEmpty) return;
+      try {
+        final json = jsonDecode(raw) as Map<String, dynamic>;
+        final id = json['id'] as String? ?? '';
+        final seq = IdGenerator.seqOf(id);
+        if (seq > max) max = seq;
+      } catch (_) {
+        // 坏文件跳过
+      }
     }
 
     final root = await booksRoot();
@@ -70,12 +126,13 @@ class ProjectStorage {
       await scan(joinPath(root, name));
     }
 
-    // 回收站是 _回收站/<时间戳>/<作品ID>/ 两层，删掉的作品 ID 也不该被复用
+    // 回收站里的作品也算上，删掉的 ID 不该被复用
     final trash = await trashRoot();
     for (final stamp in await listSubDirectories(trash)) {
       final stampDir = joinPath(trash, stamp);
-      for (final name in await listSubDirectories(stampDir)) {
-        await scan(joinPath(stampDir, name));
+      for (final row in await listDirectory(stampDir)) {
+        if (!row.isDirectory) continue;
+        await scan(joinPath(stampDir, row.name));
       }
     }
 

@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../models/book.dart';
 import '../data/book_index.dart';
-import '../data/project_storage.dart';
 import '../data/document_store.dart';
 import '../data/demo_seed.dart';
 import '../widgets/sidebar.dart';
@@ -60,6 +59,15 @@ class _BookshelfPageState extends State<BookshelfPage> {
     return list;
   }
 
+  /// 作品 id → 磁盘目录（打开、改名、删除都要用它）
+  Map<String, BookEntry> _entries = {};
+
+  /// 回收站里 作品 id → 记录
+  Map<String, TrashEntry> _trashEntries = {};
+
+  /// 结构迁移只跑一次
+  static bool _migrated = false;
+
   @override
   void initState() {
     super.initState();
@@ -70,17 +78,26 @@ class _BookshelfPageState extends State<BookshelfPage> {
   Future<void> _load() async {
     try {
       await DemoSeed.seedIfFirstRun();
-      final books = await BookIndex.scan();
+      if (!_migrated) {
+        _migrated = true;
+        final moved = await BookIndex.migrate();
+        if (moved.isNotEmpty) debugPrint('[迁移] ${moved.join('；')}');
+      }
+      final entries = await BookIndex.scan();
       final trash = await BookIndex.scanTrash();
       if (!mounted) return;
       setState(() {
-        _books = books;
-        _trashedBooks = trash.map((e) => e.book).toList();
-        _trashDirs = {for (final e in trash) e.book.id: e.dir};
+        _entries = {for (final e in entries) e.book.id: e};
+        _books = [for (final e in entries) e.book];
+        _trashEntries = {
+          for (final t in trash)
+            if (t.book != null) t.book!.id: t,
+        };
+        _trashedBooks = [for (final t in trash) if (t.book != null) t.book!];
       });
       // 仅 debug 构建输出，方便确认书架确实读的是磁盘
       assert(() {
-        debugPrint('[书架] 扫描到 ${books.length} 部作品、${trash.length} 条回收站记录');
+        debugPrint('[书架] 扫描到 ${entries.length} 部作品、${trash.length} 条回收站记录');
         return true;
       }());
     } catch (e) {
@@ -89,9 +106,6 @@ class _BookshelfPageState extends State<BookshelfPage> {
       _toast('读取书架失败：$e');
     }
   }
-
-  /// 回收站里每条记录对应的磁盘目录（恢复 / 永久删除时用）。
-  Map<String, String> _trashDirs = {};
 
   void _toast(String msg) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
@@ -106,10 +120,10 @@ class _BookshelfPageState extends State<BookshelfPage> {
         type: draft.type,
       );
       if (!mounted) return;
-      setState(() {
-        _books.insert(0, created);
-        _sortMode = SortMode.nameAsc;
-      });
+      await _load();
+      if (!mounted) return;
+      setState(() => _sortMode = SortMode.nameAsc);
+      debugPrint('[书架] 新建作品：${created.book.title}');
     } catch (e) {
       if (!mounted) return;
       _toast('新建作品失败：$e');
@@ -117,38 +131,42 @@ class _BookshelfPageState extends State<BookshelfPage> {
   }
 
   Future<void> _deleteBook(Book book) async {
-    final moved = await BookIndex.moveToTrash(book.id);
-    if (!mounted) return;
-    if (moved == null) {
+    final entry = _entries[book.id];
+    if (entry == null) {
       _toast('删除失败：磁盘上找不到这部作品');
       return;
     }
-    setState(() => _books.removeWhere((b) => b.id == book.id));
+    final moved = await BookIndex.moveToTrash(entry);
+    if (!mounted) return;
+    if (moved == null) {
+      _toast('删除失败：文件可能被占用');
+      return;
+    }
     await _load();
   }
 
   Future<void> _restoreBook(Book book) async {
-    final dir = _trashDirs[book.id];
-    if (dir == null) {
+    final entry = _trashEntries[book.id];
+    if (entry == null) {
       _toast('恢复失败：回收站里找不到这部作品');
       return;
     }
-    final ok = await BookIndex.restore(dir, book.id);
+    final ok = await BookIndex.restore(entry);
     if (!mounted) return;
     if (!ok) {
-      _toast('恢复失败：书架上已有同名同 ID 的作品');
+      _toast('恢复失败：原位置已有同名作品');
       return;
     }
     await _load();
   }
 
   Future<void> _deleteForever(Book book) async {
-    final dir = _trashDirs[book.id];
-    if (dir == null) return;
+    final entry = _trashEntries[book.id];
+    if (entry == null) return;
     // 彻底删除不可恢复，必须二次确认
     final sure = await _confirm('彻底删除作品', '「${book.title}」将被永久删除，无法恢复。确定吗？');
     if (!sure) return;
-    final ok = await BookIndex.deleteForever(dir);
+    final ok = await BookIndex.deleteForever(entry);
     if (!mounted) return;
     if (!ok) {
       _toast('彻底删除失败');
@@ -206,11 +224,16 @@ class _BookshelfPageState extends State<BookshelfPage> {
     final newTitle = name?.trim() ?? '';
     if (newTitle.isEmpty || newTitle == book.title) return;
 
-    final storage = await ProjectStorage.forBook(book.id);
-    final ok = await storage.renameTitle(newTitle);
+    final entry = _entries[book.id];
+    if (entry == null) {
+      _toast('改名失败：磁盘上找不到这部作品');
+      return;
+    }
+    // 目录名就是作品名，改名时文件夹一起改
+    final updated = await BookIndex.renameTitle(entry, newTitle);
     if (!mounted) return;
-    if (!ok) {
-      _toast('改名失败：作品文件读不出来');
+    if (updated == null) {
+      _toast('改名失败：目标名字不可用');
       return;
     }
     await _load();
@@ -221,7 +244,8 @@ class _BookshelfPageState extends State<BookshelfPage> {
   Future<void> _batchDelete() async {
     final targets = _books.where((b) => _selectedIds.contains(b.id)).toList();
     for (final book in targets) {
-      await BookIndex.moveToTrash(book.id);
+      final entry = _entries[book.id];
+      if (entry != null) await BookIndex.moveToTrash(entry);
     }
     if (!mounted) return;
     setState(() { _selectedIds.clear(); _batchMode = false; });
@@ -239,7 +263,7 @@ class _BookshelfPageState extends State<BookshelfPage> {
     );
   }
   Future<void> _openBook(Book book) async {
-    await DocumentStore.i.openBook(book.id, fallbackTitle: book.title);
+    await DocumentStore.i.openBook(book.id, dir: _entries[book.id]?.dir, fallbackTitle: book.title);
     if (!mounted) return;
 
     final err = DocumentStore.i.lastError;

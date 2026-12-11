@@ -239,7 +239,8 @@ class FileSystemService {
   static Future<String?> moveToTrash(FileNode node) async {
     final stampDir = joinPath(await ProjectStorage.trashRoot(), _stamp(DateTime.now()));
     // 用 URL 编码把相对路径压成一个文件名，整条记录始终是一个可整体移动的对象
-    final encoded = Uri.encodeComponent(node.relativePath);
+    final dataRoot = await ProjectStorage.dataRoot();
+    final encoded = Uri.encodeComponent(_relative(dataRoot, node.path));
     final dest = joinPath(stampDir, encoded);
     if (await pathExists(dest)) return null;
     final ok = await moveDirectory(node.path, dest) ||
@@ -272,7 +273,7 @@ class FileSystemService {
 
   /// 恢复到原位置；原位置已有同名对象时返回 false，不覆盖。
   static Future<bool> restore(TrashEntry entry) async {
-    final root = await rootDir();
+    final root = await ProjectStorage.dataRoot();
     final target = joinPath(root, entry.relativePath.replaceAll('/', separatorOf(root)));
     if (await pathExists(target)) return false;
     final ok = await moveDirectory(entry.trashPath, target) ||
