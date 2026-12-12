@@ -36,6 +36,9 @@ class _MaterialsPageState extends State<MaterialsPage> {
   final Set<String> _selectedIds = {};
   String _searchQuery = '';
 
+  /// 分组视图下钻后的分组名（null = 看全部）。
+  String? _groupFilter;
+
   @override
   void initState() {
     super.initState();
@@ -80,6 +83,9 @@ class _MaterialsPageState extends State<MaterialsPage> {
 
   List<MaterialItem> get _filtered {
     var list = List<MaterialItem>.from(_items);
+    if (_groupFilter != null) {
+      list = list.where((i) => i.group == _groupFilter).toList();
+    }
     if (_searchQuery.isNotEmpty) { list = list.where((i) => i.name.contains(_searchQuery) || i.description.contains(_searchQuery)).toList(); }
     switch (_sortMode) {
       case 'name': list.sort((a, b) => a.name.compareTo(b.name));
@@ -198,14 +204,21 @@ class _MaterialsPageState extends State<MaterialsPage> {
   }
   void _toggleBatch() => setState(() { _batchMode = !_batchMode; if (!_batchMode) _selectedIds.clear(); });
   void _toggleSel(String id) => setState(() { if (_selectedIds.contains(id)) { _selectedIds.remove(id); } else { _selectedIds.add(id); } });
-  void _batchDelete() {
+  Future<void> _batchDelete() async {
+    final targets = _items.where((i) => _selectedIds.contains(i.id)).toList();
+    var failed = 0;
+    for (final item in targets) {
+      final entry = _entries[item.id];
+      if (entry == null) continue;
+      if (!await MaterialIndex.delete(entry)) failed++;
+    }
+    if (!mounted) return;
+    if (failed > 0) _toast('$failed 个素材删除失败');
     setState(() {
-      for (final item in _items.where((i) => _selectedIds.contains(i.id)).toList()) {
-        _items.removeWhere((i) => i.id == item.id);
-        _trash.add(item.copyWith(deletedAt: DateTime.now()));
-      }
-      _selectedIds.clear(); _batchMode = false;
+      _selectedIds.clear();
+      _batchMode = false;
     });
+    await _load();
   }
   void _openItem(MaterialItem item) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('打开: ${item.name}')));
   // 上传不再弹元数据表单，直接选文件 + 选归属
@@ -316,6 +329,26 @@ class _MaterialsPageState extends State<MaterialsPage> {
         ),
       ]),
       const SizedBox(height: 12),
+      if (_groupFilter != null) ...[
+        InkWell(
+          onTap: () => setState(() => _groupFilter = null),
+          borderRadius: BorderRadius.circular(AppRadius.pill),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            decoration: BoxDecoration(
+              color: AppColors.secondaryContainer.withAlpha(70),
+              borderRadius: BorderRadius.circular(AppRadius.pill),
+            ),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Text('分组：$_groupFilter',
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.primary)),
+              const SizedBox(width: 6),
+              const Icon(Icons.close, size: 14, color: AppColors.primary),
+            ]),
+          ),
+        ),
+        const SizedBox(height: 12),
+      ],
       Wrap(spacing: 24, crossAxisAlignment: WrapCrossAlignment.center, children: [
         _stat('素材', '${_items.length}'),
         _divider(),
@@ -382,7 +415,12 @@ class _MaterialsPageState extends State<MaterialsPage> {
     return Column(children: groups.entries.map((e) => Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: MaterialGroupCard(groupName: e.key, count: e.value.length,
-        onTap: () {}, onLongPress: () {}),
+        onTap: () => setState(() {
+          // 点分组 = 下钻到该分组，切回列表更直观
+          _groupFilter = e.key;
+          _viewMode = MaterialViewMode.list;
+        }),
+        onLongPress: () {}),
     )).toList());
   }
 

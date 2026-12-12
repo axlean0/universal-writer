@@ -291,11 +291,19 @@ Future<bool> createTextFile(String path, String content) async {
   return true;
 }
 
-/// 在系统资源管理器里定位/打开。Windows 上 explorer.exe 即使成功也可能返回非 0，按启动成功算。
+/// 用系统默认程序打开文件；是目录时用资源管理器打开。
+///
+/// 注意：Windows 上 `explorer.exe <文件>` 只会打开**所在文件夹**，
+/// 想用默认程序打开文件必须走 `start "" "<路径>"`。
 Future<bool> openInSystemFileManager(String path) async {
   try {
     if (Platform.isWindows) {
-      await Process.run('explorer.exe', [path]);
+      final isDir = await Directory(path).exists();
+      if (isDir) {
+        await Process.run('explorer.exe', [path]);
+      } else {
+        await Process.run('cmd', ['/c', 'start "" "$path"']);
+      }
       return true;
     }
     if (Platform.isMacOS) {
