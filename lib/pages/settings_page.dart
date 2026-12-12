@@ -112,7 +112,6 @@ class _SettingsPageState extends State<SettingsPage> {
 
   // ── Appearance ──
   int _themeIndex = 0; // 0=浅色 1=深色 2=护眼 3=跟随系统
-  double _zoom = 100;
 
   // ── General ──
   String _language = '简体中文';
@@ -595,7 +594,8 @@ class _SettingsPageState extends State<SettingsPage> {
         }));
       }),
       const SizedBox(height: 32),
-      _slider('界面缩放', _zoom, 80, 150, 5, '%', (v) => _set(() => _zoom = v)),
+      const Text('界面缩放：暂未开放',
+          style: TextStyle(fontSize: 13, color: AppColors.outline)),
       const SizedBox(height: 4),
       Text('调整系统图标、文字和间距的整体大小。', style: TextStyle(fontSize: 12, color: AppColors.onSurfaceVariant.withAlpha(180))),
     ]);
@@ -727,7 +727,7 @@ class _SettingsPageState extends State<SettingsPage> {
       const SizedBox(height: 24),
       const Text('universal writer', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700)),
       const SizedBox(height: 8),
-      Text('版本 v1.2.0 (Stable Build)', style: TextStyle(fontSize: 15, color: AppColors.onSurfaceVariant.withAlpha(200))),
+      Text('版本 v1.3.0 · 开发版', style: TextStyle(fontSize: 15, color: AppColors.onSurfaceVariant.withAlpha(200))),
       const SizedBox(height: 40),
       _aboutLink('关于软件'),
       const SizedBox(height: 12),

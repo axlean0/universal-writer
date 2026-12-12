@@ -1,6 +1,7 @@
 import 'dart:async';
 // 自研的 Card 模型与 Flutter 的 Card 组件同名，这里隐掉组件那个（本文件不用它）
 import 'package:flutter/material.dart' hide Card;
+import 'package:flutter/services.dart';
 import '../../models/card_filter.dart';
 import '../../models/card_model.dart';
 import '../../models/editor_models.dart';
@@ -309,6 +310,27 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
       );
     }
 
+    return CallbackShortcuts(
+      bindings: {
+        // 只放真正实现了的快捷键，别摆样子
+        const SingleActivator(LogicalKeyboardKey.keyS, control: true): _saveNow,
+        const SingleActivator(LogicalKeyboardKey.keyZ, control: true): () => _undo(),
+        const SingleActivator(LogicalKeyboardKey.keyY, control: true): () => _redo(),
+      },
+      child: Focus(autofocus: true, child: _buildScaffold()),
+    );
+  }
+
+  Future<void> _saveNow() async {
+    final ok = await DocumentStore.i.saveNow();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(ok ? '已保存' : '保存失败')),
+    );
+  }
+
+
+  Widget _buildScaffold() {
     return Scaffold(
       backgroundColor: AppColors.background,
       body: Stack(children: [
