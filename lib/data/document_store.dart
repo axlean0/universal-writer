@@ -50,7 +50,7 @@ class DocumentStore extends ChangeNotifier {
   final IdGenerator ids = IdGenerator();
 
   /// 文档级撤销/重做栈（覆盖正文文本与卷章结构）。
-  final CommandStack commands = CommandStack(maxDepth: SettingsStore.i.value.undoLimit.clamp(10, 500));
+  final CommandStack commands = CommandStack(); // 上限跟随设置，改完立即生效
 
   // ── 状态查询 ──
 

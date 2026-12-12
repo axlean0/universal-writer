@@ -24,7 +24,7 @@ apply_standard_settings(${BINARY_NAME})
 target_compile_options(${BINARY_NAME} PRIVATE /utf-8)
 
 # 导入功能用到系统文件对话框与拖放，需要这两个系统库。
-target_link_libraries(${BINARY_NAME} PRIVATE "comdlg32.lib" "shell32.lib")
+target_link_libraries(${BINARY_NAME} PRIVATE "comdlg32.lib" "shell32.lib" "ole32.lib")
 
 
 # Add preprocessor definitions for the build version.

@@ -8,6 +8,7 @@
 // 因此 push 不再重复执行命令。
 
 import '../models/editor_models.dart';
+import 'settings_store.dart';
 
 abstract class DocumentCommand {
   /// 给界面/日志看的名字。
@@ -21,9 +22,15 @@ abstract class DocumentCommand {
 }
 
 class CommandStack {
-  CommandStack({this.maxDepth = 200});
+  CommandStack({int? maxDepth}) : _maxDepth = maxDepth;
 
-  final int maxDepth;
+  final int? _maxDepth;
+
+  /// 撤销步数上限：没显式指定时跟着「设置 → 历史记录保留条数」走。
+  int get maxDepth =>
+      _maxDepth ?? SettingsStore.i.value.undoLimit.clamp(10, 500);
+
+
   final List<DocumentCommand> _undo = <DocumentCommand>[];
   final List<DocumentCommand> _redo = <DocumentCommand>[];
 

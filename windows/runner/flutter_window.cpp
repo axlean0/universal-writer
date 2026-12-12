@@ -4,6 +4,8 @@
 #include <flutter/encodable_value.h>
 #include <flutter/method_channel.h>
 #include <flutter/standard_method_codec.h>
+#include <shlobj.h>
+#include <objbase.h>
 #include <shellapi.h>
 
 #include <optional>
@@ -127,6 +129,21 @@ bool FlutterWindow::OnCreate() {
             list.push_back(flutter::EncodableValue(path));
           }
           result->Success(flutter::EncodableValue(list));
+        } else if (call.method_name() == "pickFolder") {
+          // 选一个文件夹（用来更换数据存放位置）
+          BROWSEINFOW browse = {};
+          browse.lpszTitle = L"选择数据存放文件夹";
+          browse.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
+          LPITEMIDLIST id_list = SHBrowseForFolderW(&browse);
+          std::string picked;
+          if (id_list != nullptr) {
+            wchar_t buffer[MAX_PATH] = {0};
+            if (SHGetPathFromIDListW(id_list, buffer)) {
+              picked = ToUtf8(buffer);
+            }
+            CoTaskMemFree(id_list);
+          }
+          result->Success(flutter::EncodableValue(picked));
         } else if (call.method_name() == "openPath") {
           // 用系统默认程序打开文件（资源管理器双击等价行为）
           std::string path;

@@ -36,6 +36,19 @@ class ImportBridge {
     return _drops.stream;
   }
 
+  /// 选一个文件夹（更换数据存放位置用）。取消返回 null。
+  static Future<String?> pickFolder() async {
+    try {
+      final result = await _channel.invokeMethod<String>('pickFolder');
+      if (result == null || result.isEmpty) return null;
+      return result;
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
   /// 用系统默认程序打开一个文件（等价于在资源管理器里双击）。
   /// 失败返回 false，由调用方决定是否提示。
   static Future<bool> openPath(String path) async {

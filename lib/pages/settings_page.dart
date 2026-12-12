@@ -99,6 +99,52 @@ class _SettingsPageState extends State<SettingsPage> {
         : '${report.summary}；${report.errors.first}');
   }
 
+  /// 更换数据存放位置：复制过去 + 记住新位置，重启后生效。
+  Future<void> _changeDataRoot() async {
+    final picked = await ImportBridge.pickFolder();
+    if (picked == null || !mounted) return;
+    final oldRoot = await ProjectStorage.dataRoot();
+    if (picked == oldRoot) {
+      _toast('和目标位置相同，不需要更改');
+      return;
+    }
+    if (picked.startsWith(oldRoot)) {
+      _toast('新位置不能在当前数据目录里面');
+      return;
+    }
+
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('更改数据存放位置？'),
+        content: Text('现有数据会被复制到：\n$picked\n\n'
+            '原目录不会删除，确认新位置一切正常后可以自己删掉。\n'
+            '更改后需要重启软件才生效。'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('复制并切换')),
+        ],
+      ),
+    );
+    if (sure != true || !mounted) return;
+
+    setState(() => _exporting = true);
+    var copied = 0;
+    var success = false;
+    try {
+      copied = await copyDirectoryTree(oldRoot, picked);
+      success = await saveDataRootMarker(picked);
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+    if (!mounted) return;
+    if (!success) {
+      _toast('切换失败：可能没有写入权限');
+      return;
+    }
+    _toast('已复制 $copied 个文件到新位置，重启软件后生效');
+  }
+
   void _toast(String message) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
@@ -467,7 +513,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 style: const TextStyle(fontSize: 13, color: AppColors.onSurfaceVariant)),
           )),
           const SizedBox(width: 12),
-          FilledButton(onPressed: () {}, style: _btnStyle(),
+          FilledButton(onPressed: _exporting ? null : _changeDataRoot, style: _btnStyle(),
             child: const Text('更改', style: TextStyle(fontSize: 14))),
           const SizedBox(width: 8),
           OutlinedButton.icon(

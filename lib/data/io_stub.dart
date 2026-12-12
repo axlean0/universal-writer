@@ -56,3 +56,9 @@ Future<bool> openInSystemFileManager(String path) async => false;
 
 Future<bool> writeBinaryFile(String path, List<int> bytes) async => false;
 Future<Uint8List?> readBinaryFile(String path) async => null;
+
+Future<bool> saveDataRootMarker(String newRoot) async => false;
+
+void resetRootCache() {}
+
+Future<int> copyDirectoryTree(String from, String to) async => 0;

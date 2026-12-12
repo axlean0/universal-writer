@@ -37,6 +37,7 @@ class _UniversalWriterAppState extends State<UniversalWriterApp>
   void initState() {
     super.initState();
     _currentPage = SettingsStore.i.value.startPage;
+    debugPrint('[启动页] $_currentPage');
     SettingsStore.i.addListener(_onSettingsChanged);
     WidgetsBinding.instance.addObserver(this);
   }

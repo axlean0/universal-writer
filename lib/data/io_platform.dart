@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 
 /// 数据根目录（惰性计算并缓存）。
 String? _rootCache;
+String? _markerDir; // 记录 data-root.txt 在哪个目录，改路径时写回原处
 
 /// 仅供测试注入数据根目录，生产代码不要设置。
 String? debugRootOverride;
@@ -30,6 +31,45 @@ Future<String> resolveWorkspaceRoot() async {
   return root;
 }
 
+/// 记住新的数据根目录：改写找到的 data-root.txt，下次启动按它走。
+Future<bool> saveDataRootMarker(String newRoot) async {
+  try {
+    final dir = _markerDir ?? _exeDir();
+    if (dir.isEmpty) return false;
+    await writeTextFile('$dir${Platform.pathSeparator}data-root.txt', newRoot);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+/// 让下次解析重新找数据根（切换目录后用）。
+void resetRootCache() {
+  _rootCache = null;
+}
+
+/// 把一个目录整棵树复制到另一个目录（换数据位置时用）。
+/// 返回复制成功的文件数。
+Future<int> copyDirectoryTree(String from, String to) async {
+  var count = 0;
+  final source = Directory(from);
+  if (!await source.exists()) return 0;
+  await ensureDirectory(to);
+  await for (final entity in source.list(recursive: true, followLinks: false)) {
+    final relative = entity.path.substring(from.length);
+    final target = '$to$relative';
+    if (entity is Directory) {
+      await ensureDirectory(target);
+    } else if (entity is File) {
+      // 跳过备份包：换位置没必要把它们也搬过去
+      final parentName = entity.parent.path.split(Platform.pathSeparator).last;
+      if (parentName == '备份' && entity.path.toLowerCase().endsWith('.zip')) continue;
+      if (await copyFile(entity.path, target)) count++;
+    }
+  }
+  return count;
+}
+
 Future<String> _resolveRoot() async {
   // 1. 环境变量
   final env = Platform.environment['UNIVERSAL_WRITER_DATA'];
@@ -43,6 +83,7 @@ Future<String> _resolveRoot() async {
     final marker = File('$dir${Platform.pathSeparator}data-root.txt');
     if (await marker.exists()) {
       final raw = (await marker.readAsString()).trim();
+      _markerDir = dir;
       if (raw.isNotEmpty) {
         final line = raw.split(RegExp(r'\r?\n')).first.trim();
         // 相对路径按 data-root.txt 所在目录解析
