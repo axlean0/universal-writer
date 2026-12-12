@@ -2,6 +2,7 @@
 // 数据根目录：<系统文档目录>/UniversalWriter/作品/<作品ID>/
 // 结构：作品.json（骨架 + 书架元数据）+ 正文.json + 剧作.json + 卡片.json
 import 'dart:convert';
+import 'dart:typed_data';
 import 'dart:io';
 
 import 'gbk_table.dart';
@@ -134,6 +135,37 @@ Future<String?> readTextFileLenient(String path) async {
 ///
 /// 步骤：写 `.tmp`（flush）→ 原文件改名为 `.bak` → `.tmp` 转正 → 删除 `.bak`。
 /// 任意一步失败都不允许留下「正式文件不存在」的状态：转正失败会把 `.bak` 移动回来。
+/// 原子写二进制文件（备份包这类大文件用）。
+Future<bool> writeBinaryFile(String path, List<int> bytes) async {
+  final file = File(path);
+  final parent = file.parent;
+  if (!await parent.exists()) await parent.create(recursive: true);
+  final tmp = File('$path.tmp');
+  try {
+    await tmp.writeAsBytes(bytes, flush: true);
+    if (await file.exists()) await file.delete();
+    await tmp.rename(path);
+    return true;
+  } catch (_) {
+    try {
+      if (await tmp.exists()) await tmp.delete();
+    } catch (_) {}
+    return false;
+  }
+}
+
+/// 读二进制文件；不存在或读不了返回 null。
+Future<Uint8List?> readBinaryFile(String path) async {
+  final file = File(path);
+  if (!await file.exists()) return null;
+  try {
+    return await file.readAsBytes();
+  } catch (_) {
+    return null;
+  }
+}
+
+/// 原子写文本文件。
 Future<void> writeTextFile(String path, String content) async {
   final file = File(path);
   final parent = file.parent;

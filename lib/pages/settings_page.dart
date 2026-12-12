@@ -1,4 +1,12 @@
+import 'dart:io' show Platform;
+
 import 'package:flutter/material.dart';
+
+import '../data/backup_service.dart';
+import '../data/book_index.dart' show BookIndex;
+import '../data/import_bridge.dart';
+import '../data/io_adapter.dart';
+import '../data/project_storage.dart';
 import 'package:flutter/services.dart';
 import '../theme/app_theme.dart';
 import '../widgets/sidebar.dart';
@@ -33,6 +41,66 @@ class _SettingsPageState extends State<SettingsPage> {
 
   // ── Storage ──
   bool _autoSave = true;
+  bool _exporting = false;
+  String _dataRoot = '读取中…';
+
+  Future<void> _loadDataRoot() async {
+    final root = await ProjectStorage.dataRoot();
+    if (!mounted) return;
+    setState(() => _dataRoot = root);
+  }
+
+  /// 导出备份：整个数据目录打成一个 zip，放到「备份」文件夹里。
+  Future<void> _exportBackup() async {
+    setState(() => _exporting = true);
+    final path = await BackupService.export();
+    if (!mounted) return;
+    setState(() => _exporting = false);
+    if (path == null) {
+      _toast('导出失败：可能是磁盘空间不足或没有写入权限');
+      return;
+    }
+    _toast('已导出备份：${path.split(Platform.pathSeparator).last}');
+    await openInSystemFileManager(path);
+  }
+
+  /// 从备份恢复：选 zip → 确认 → 解压回数据目录（重名不覆盖）。
+  Future<void> _restoreBackup() async {
+    final paths = await ImportBridge.pickFiles();
+    if (paths.isEmpty || !mounted) return;
+    final zip = paths.firstWhere((p) => p.toLowerCase().endsWith('.zip'),
+        orElse: () => '');
+    if (zip.isEmpty) {
+      _toast('请选择 .zip 备份包');
+      return;
+    }
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('从备份恢复？'),
+        content: const Text('备份里的作品会被导入到你的数据目录。\n'
+            '现有作品不会被覆盖——重名会自动加「(1)」。'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('开始恢复')),
+        ],
+      ),
+    );
+    if (sure != true || !mounted) return;
+
+    setState(() => _exporting = true);
+    final report = await BackupService.restore(zip);
+    BookIndex.invalidate();
+    if (!mounted) return;
+    setState(() => _exporting = false);
+    _toast(report.errors.isEmpty
+        ? report.summary
+        : '${report.summary}；${report.errors.first}');
+  }
+
+  void _toast(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  }
   String _saveInterval = '30秒';
   bool _idleSave = true;
   bool _showSaveStatus = true;
@@ -91,6 +159,7 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   void initState() {
     super.initState();
+    _loadDataRoot();
     _trashCtrl = TextEditingController(text: '$_trashDays');
     _historyCtrl = TextEditingController(text: '$_historyCount');
   }
@@ -333,15 +402,42 @@ class _SettingsPageState extends State<SettingsPage> {
           Expanded(child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(color: AppColors.surfaceContainerLow, borderRadius: BorderRadius.circular(AppRadius.lg)),
-            child: const Text('C:\\Users\\User\\Documents\\WriterSanctuary',
-                style: TextStyle(fontSize: 13, color: AppColors.onSurfaceVariant)),
+            child: Text(_dataRoot,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 13, color: AppColors.onSurfaceVariant)),
           )),
           const SizedBox(width: 12),
           FilledButton(onPressed: () {}, style: _btnStyle(),
             child: const Text('更改', style: TextStyle(fontSize: 14))),
           const SizedBox(width: 8),
-          OutlinedButton.icon(onPressed: () {}, style: _outlineStyle(),
+          OutlinedButton.icon(
+            onPressed: () => openInSystemFileManager(_dataRoot),
+            style: _outlineStyle(),
             icon: const Icon(Icons.folder_open, size: 18), label: const Text('打开文件夹', style: TextStyle(fontSize: 13))),
+        ]),
+      ]),
+      const SizedBox(height: 32),
+      _sec('备份与恢复', [
+        const Text(
+          '导出的备份是一个标准 zip，资源管理器里能直接打开看。恢复时不会覆盖现有作品，重名会自动加「(1)」。',
+          style: TextStyle(fontSize: 13, height: 1.6, color: AppColors.onSurfaceVariant),
+        ),
+        const SizedBox(height: 12),
+        Row(children: [
+          FilledButton.icon(
+            onPressed: _exporting ? null : _exportBackup,
+            style: _btnStyle(),
+            icon: const Icon(Icons.archive_outlined, size: 18),
+            label: Text(_exporting ? '正在处理…' : '导出备份'),
+          ),
+          const SizedBox(width: 12),
+          OutlinedButton.icon(
+            onPressed: _exporting ? null : _restoreBackup,
+            style: _outlineStyle(),
+            icon: const Icon(Icons.unarchive_outlined, size: 18),
+            label: const Text('从备份恢复'),
+          ),
         ]),
       ]),
       const SizedBox(height: 32),

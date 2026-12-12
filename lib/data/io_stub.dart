@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 // Web 端降级实现：不做真实读写，返回空结果。
 // 目的：保证同一套业务代码可以在 Web 上编译运行，数据仅存活于内存。
 
@@ -52,3 +53,6 @@ Future<bool> createTextFile(String path, String content) async => false;
 Future<bool> copyFile(String source, String dest) async => false;
 
 Future<bool> openInSystemFileManager(String path) async => false;
+
+Future<bool> writeBinaryFile(String path, List<int> bytes) async => false;
+Future<Uint8List?> readBinaryFile(String path) async => null;
