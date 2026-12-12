@@ -43,6 +43,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
 
+    // 点面板内部（范围按钮），面板不能消失
+    await tester.tap(find.text('当前卷'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('范围'), findsOneWidget,
+        reason: '点面板内部不应该把面板关掉');
+
     // 切到「替换」
     await tester.tap(find.text('替换'));
     await tester.pumpAndSettle();

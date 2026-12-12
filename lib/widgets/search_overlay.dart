@@ -17,8 +17,11 @@ class SearchOverlay extends StatefulWidget {
   /// 面板与搜索框的间距。
   final double offset;
 
-  /// 点面板外面时调用（用来关掉面板）。
-  final VoidCallback? onDismiss;
+  /// 和搜索框共用的 TapRegion 组 ID。
+  /// 面板在 Overlay 里，如果不同组，点面板会被当成"点了外面"而立刻关闭。
+  final Object? tapGroupId;
+
+
 
   const SearchOverlay({
     super.key,
@@ -26,7 +29,7 @@ class SearchOverlay extends StatefulWidget {
     required this.panel,
     required this.visible,
     this.offset = 6,
-    this.onDismiss,
+    this.tapGroupId,
   });
 
   @override
@@ -94,9 +97,12 @@ class _SearchOverlayState extends State<SearchOverlay> {
           left: origin.dx,
           top: top,
           width: width,
-          child: Material(
-            type: MaterialType.transparency,
-            child: widget.panel!,
+          child: TapRegion(
+            groupId: widget.tapGroupId,
+            child: Material(
+              type: MaterialType.transparency,
+              child: widget.panel!,
+            ),
           ),
         ),
       ]),

@@ -42,7 +42,8 @@ class AppTopBar extends StatefulWidget {
 
 class _AppTopBarState extends State<AppTopBar> {
   final _searchController = TextEditingController();
-  final _searchFocus = FocusNode();
+  final _searchFocus = FocusNode();/// 搜索框和面板共用的点击组
+ final Object _searchGroup = Object();
   bool _searchPanelOpen = false;
   SearchFilterState _filterState = const SearchFilterState();
 
@@ -102,6 +103,7 @@ class _AppTopBarState extends State<AppTopBar> {
 
   Widget _buildSearchArea() {
     return TapRegion(
+      groupId: _searchGroup,
       onTapOutside: (_) => _closeSearch(),
       child: Shortcuts(
         shortcuts: const <ShortcutActivator, Intent>{
@@ -114,6 +116,7 @@ class _AppTopBarState extends State<AppTopBar> {
             ),
           },
           child: SearchOverlay(
+            tapGroupId: _searchGroup,
             visible: _searchPanelOpen,
             panel: _buildSearchPanel(),
             anchor: SizedBox(

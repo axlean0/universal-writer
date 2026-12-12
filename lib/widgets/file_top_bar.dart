@@ -38,7 +38,8 @@ class FileTopBar extends StatefulWidget {
 
 class _FileTopBarState extends State<FileTopBar> {
   final _searchController = TextEditingController();
-  final _searchFocus = FocusNode();
+  final _searchFocus = FocusNode();/// 搜索框和面板共用的点击组
+ final Object _searchGroup = Object();
   bool _searchOpen = false;
 
   List<FileItem> get _results {
@@ -87,11 +88,13 @@ class _FileTopBarState extends State<FileTopBar> {
   // ── Search (simplified: no type chips) ──
   Widget _buildSearchArea() {
     return TapRegion(
+      groupId: _searchGroup,
       onTapOutside: (_) => _closeSearch(),
       child: Shortcuts(
         shortcuts: const {SingleActivator(LogicalKeyboardKey.escape): DismissIntent()},
         child: Actions(actions: {DismissIntent: CallbackAction<DismissIntent>(onInvoke: (_) => _closeSearch())},
           child: SearchOverlay(
+            tapGroupId: _searchGroup,
             visible: _searchOpen && _searchController.text.isNotEmpty,
             panel: Container(
               constraints: const BoxConstraints(maxWidth: 672, maxHeight: 420),

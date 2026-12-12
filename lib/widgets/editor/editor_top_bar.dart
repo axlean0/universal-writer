@@ -75,6 +75,9 @@ class EditorTopBarState extends State<EditorTopBar> {
   bool _panelOpen = false;
   bool _findReplaceMode = false;
 
+  /// 搜索框和面板共用的点击组（避免点面板被当成点外面）
+  final Object _searchGroup = Object();
+
   @override
   void initState() {
     super.initState();
@@ -103,6 +106,7 @@ class EditorTopBarState extends State<EditorTopBar> {
   @override
   Widget build(BuildContext context) {
     return TapRegion(
+      groupId: _searchGroup,
       onTapOutside: (_) => _close(),
       child: Container(
       decoration: BoxDecoration(color: AppColors.background.withAlpha(204),
@@ -147,6 +151,7 @@ class EditorTopBarState extends State<EditorTopBar> {
         child: Actions(actions: {DismissIntent: CallbackAction<DismissIntent>(onInvoke: (_) => _close())},
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             SizedBox(height: 38, child: SearchOverlay(
+              tapGroupId: _searchGroup,
               visible: _panelOpen,
               panel: _panelOpen ? _buildPanel(hits) : null,
               anchor: Container(

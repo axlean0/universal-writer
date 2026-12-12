@@ -34,7 +34,8 @@ class MaterialTopBar extends StatefulWidget {
 
 class _MaterialTopBarState extends State<MaterialTopBar> {
   final _ctrl = TextEditingController();
-  final _focus = FocusNode();
+  final _focus = FocusNode();/// 搜索框和面板共用的点击组
+ final Object _searchGroup = Object();
   bool _panelOpen = false;
   SearchFilterState _filterState = const SearchFilterState();
 
@@ -86,11 +87,13 @@ class _MaterialTopBarState extends State<MaterialTopBar> {
   // ── Search with type chips ──
   Widget _buildSearchArea() {
     return TapRegion(
+      groupId: _searchGroup,
       onTapOutside: (_) => _close(),
       child: Shortcuts(
         shortcuts: const {SingleActivator(LogicalKeyboardKey.escape): DismissIntent()},
         child: Actions(actions: {DismissIntent: CallbackAction<DismissIntent>(onInvoke: (_) => _close())},
           child: SearchOverlay(
+            tapGroupId: _searchGroup,
             visible: _panelOpen,
             panel: Container(
                 constraints: const BoxConstraints(maxWidth: 672),
