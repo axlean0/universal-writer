@@ -49,6 +49,11 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
   SearchScope _searchScope = SearchScope.work;
   final Set<String> _checked = {};
 
+  /// 卷/章范围下拉选中的目标（null = 当前）
+  String? _scopeVolumeId;
+  String? _scopeChapterId;
+  String? _chapterFilterVolumeId;
+
   /// 卡片筛选条件：正文-卡片的「筛选」与剧作-卡片的「卡片统计」共用一份。
   CardFilter _cardFilter = CardFilter.all;
 
@@ -217,14 +222,26 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
     return _c.activeVolumeId;
   }
 
+  String get _currentVolumeTitle {
+    final id = _currentVolumeId;
+    for (final v in _c.book.volumes) {
+      if (v.id == id) return v.title;
+    }
+    return '当前卷';
+  }
+
   void _search(String q) {
     final result = searchBook(
       _c.book,
       SearchQuery(
         text: q,
         scope: _searchScope,
-        volumeId: _currentVolumeId,
-        chapterId: _c.activeChapterId,
+        volumeId: _searchScope == SearchScope.volume
+            ? (_scopeVolumeId ?? _currentVolumeId)
+            : _currentVolumeId,
+        chapterId: _searchScope == SearchScope.chapter
+            ? (_scopeChapterId ?? _c.activeChapterId)
+            : _c.activeChapterId,
       ),
     );
     setState(() {
@@ -235,7 +252,13 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
   }
 
   void _setScope(SearchScope scope) {
-    setState(() => _searchScope = scope);
+    setState(() {
+      _searchScope = scope;
+      // 换范围时回到「当前卷 / 当前章」
+      _scopeVolumeId = null;
+      _scopeChapterId = null;
+      _chapterFilterVolumeId = null;
+    });
     _search(_searchCtrl.text);
   }
 
@@ -466,6 +489,26 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
                   searchHits: _searchHits,
                   searchTruncated: _searchTruncated,
                   searchScope: _searchScope,
+                  volumes: _c.book.volumes,
+                  scopeVolumeId: _scopeVolumeId,
+                  scopeChapterId: _scopeChapterId,
+                  chapterFilterVolumeId: _chapterFilterVolumeId,
+                  currentVolumeTitle: _currentVolumeTitle,
+                  onScopeVolumeChanged: (id) {
+                    setState(() => _scopeVolumeId = id);
+                    _search(_searchCtrl.text);
+                  },
+                  onScopeChapterChanged: (id) {
+                    setState(() => _scopeChapterId = id);
+                    _search(_searchCtrl.text);
+                  },
+                  onChapterFilterVolumeChanged: (id) {
+                    setState(() {
+                      _chapterFilterVolumeId = id;
+                      _scopeChapterId = null;
+                    });
+                    _search(_searchCtrl.text);
+                  },
                   currentChapterTitle: _c.activeChapter?.title,
                   onSearch: _search,
                   onScopeChanged: _setScope,

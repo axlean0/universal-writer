@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart' hide MaterialType;
 import 'package:flutter/services.dart';
 import '../theme/app_theme.dart';
+import 'search_overlay.dart';
 import '../models/material_item.dart';
 import 'search_filter_chips.dart';
 
@@ -89,34 +90,9 @@ class _MaterialTopBarState extends State<MaterialTopBar> {
       child: Shortcuts(
         shortcuts: const {SingleActivator(LogicalKeyboardKey.escape): DismissIntent()},
         child: Actions(actions: {DismissIntent: CallbackAction<DismissIntent>(onInvoke: (_) => _close())},
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            SizedBox(height: 38, child: Container(
-              constraints: const BoxConstraints(maxWidth: 672),
-              decoration: BoxDecoration(
-                color: Colors.white, borderRadius: BorderRadius.circular(AppRadius.pill),
-                border: Border.all(color: _focus.hasFocus ? AppColors.primary : AppColors.outline, width: 1.5),
-                boxShadow: [BoxShadow(color: Colors.black.withAlpha(8), blurRadius: 4, offset: const Offset(0, 1))],
-              ),
-              child: Row(children: [
-                const Padding(padding: EdgeInsets.only(left: 16, right: 8),
-                  child: Icon(Icons.search, size: 20, color: AppColors.outline)),
-                Expanded(child: TextField(
-                  controller: _ctrl, focusNode: _focus,
-                  onChanged: widget.onSearch,
-                  onTap: () => setState(() => _panelOpen = true),
-                  style: const TextStyle(fontSize: 15, color: AppColors.onSurface),
-                  decoration: const InputDecoration(
-                    hintText: '搜索素材',
-                    hintStyle: TextStyle(fontSize: 15, color: AppColors.outline),
-                    border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none,
-                    filled: false, isDense: true, contentPadding: EdgeInsets.symmetric(vertical: 8),
-                  ),
-                )),
-              ]),
-            )),
-            if (_panelOpen) Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Container(
+          child: SearchOverlay(
+            visible: _panelOpen,
+            panel: Container(
                 constraints: const BoxConstraints(maxWidth: 672),
                 decoration: BoxDecoration(
                   color: Colors.white, borderRadius: BorderRadius.circular(AppRadius.xl),
@@ -156,8 +132,31 @@ class _MaterialTopBarState extends State<MaterialTopBar> {
                   ],
                 ]),
               ),
-            ),
-          ]),
+            anchor: SizedBox(height: 38, child: Container(
+              constraints: const BoxConstraints(maxWidth: 672),
+              decoration: BoxDecoration(
+                color: Colors.white, borderRadius: BorderRadius.circular(AppRadius.pill),
+                border: Border.all(color: _focus.hasFocus ? AppColors.primary : AppColors.outline, width: 1.5),
+                boxShadow: [BoxShadow(color: Colors.black.withAlpha(8), blurRadius: 4, offset: const Offset(0, 1))],
+              ),
+              child: Row(children: [
+                const Padding(padding: EdgeInsets.only(left: 16, right: 8),
+                  child: Icon(Icons.search, size: 20, color: AppColors.outline)),
+                Expanded(child: TextField(
+                  controller: _ctrl, focusNode: _focus,
+                  onChanged: widget.onSearch,
+                  onTap: () => setState(() => _panelOpen = true),
+                  style: const TextStyle(fontSize: 15, color: AppColors.onSurface),
+                  decoration: const InputDecoration(
+                    hintText: '搜索素材',
+                    hintStyle: TextStyle(fontSize: 15, color: AppColors.outline),
+                    border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none,
+                    filled: false, isDense: true, contentPadding: EdgeInsets.symmetric(vertical: 8),
+                  ),
+                )),
+              ]),
+            )),
+          ),
         ),
       ),
     );

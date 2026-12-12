@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../theme/app_theme.dart';
+import 'search_overlay.dart';
 import '../models/file_item.dart';
 
 class FileTopBar extends StatefulWidget {
@@ -90,8 +91,23 @@ class _FileTopBarState extends State<FileTopBar> {
       child: Shortcuts(
         shortcuts: const {SingleActivator(LogicalKeyboardKey.escape): DismissIntent()},
         child: Actions(actions: {DismissIntent: CallbackAction<DismissIntent>(onInvoke: (_) => _closeSearch())},
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            SizedBox(
+          child: SearchOverlay(
+            visible: _searchOpen && _searchController.text.isNotEmpty,
+            panel: Container(
+              constraints: const BoxConstraints(maxWidth: 672, maxHeight: 420),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(AppRadius.xl),
+                border: Border.all(color: AppColors.outlineVariant),
+                boxShadow: [BoxShadow(color: Colors.black.withAlpha(12), blurRadius: 40, offset: const Offset(0, 10))],
+              ),
+              child: _results.isEmpty
+                  ? const Padding(padding: EdgeInsets.all(24),
+                      child: Text('未找到匹配文件', style: TextStyle(fontSize: 14, color: AppColors.outline), textAlign: TextAlign.center))
+                  : SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min,
+                      children: _results.map((f) => _buildSearchHit(f)).toList())),
+            ),
+            anchor: SizedBox(
               height: 38,
               child: Container(
                 constraints: const BoxConstraints(maxWidth: 672),
@@ -125,25 +141,8 @@ class _FileTopBarState extends State<FileTopBar> {
                 ]),
               ),
             ),
-            if (_searchOpen && _searchController.text.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Container(
-                  constraints: const BoxConstraints(maxWidth: 672),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(AppRadius.xl),
-                    border: Border.all(color: AppColors.outlineVariant),
-                    boxShadow: [BoxShadow(color: Colors.black.withAlpha(12), blurRadius: 40, offset: const Offset(0, 10))],
-                  ),
-                  child: _results.isEmpty
-                      ? const Padding(padding: EdgeInsets.all(24),
-                          child: Text('未找到匹配文件', style: TextStyle(fontSize: 14, color: AppColors.outline), textAlign: TextAlign.center))
-                      : Column(mainAxisSize: MainAxisSize.min,
-                          children: _results.map((f) => _buildSearchHit(f)).toList()),
-                ),
-              ),
-          ]),
+          ),
+
         ),
       ),
     );

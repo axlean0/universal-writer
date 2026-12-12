@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../theme/app_theme.dart';
+import 'search_overlay.dart';
 import '../models/book.dart';
 import 'search_filter_chips.dart';
 
@@ -112,11 +113,10 @@ class _AppTopBarState extends State<AppTopBar> {
               onInvoke: (_) => _closeSearch(),
             ),
           },
-          child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        // Single pill container — no nesting
-        SizedBox(
+          child: SearchOverlay(
+            visible: _searchPanelOpen,
+            panel: _buildSearchPanel(),
+            anchor: SizedBox(
           height: 38,
           child: Container(
             constraints: const BoxConstraints(maxWidth: 672),
@@ -160,11 +160,9 @@ class _AppTopBarState extends State<AppTopBar> {
             ),
           ),
         ),
-        if (_searchPanelOpen) _buildSearchPanel(),
-          ],
+          ),
         ),
       ),
-    ),
     );
   }
 

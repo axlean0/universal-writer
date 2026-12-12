@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../data/text_search.dart';
+import '../../models/editor_models.dart';
 import '../../theme/app_theme.dart';
+import '../search_overlay.dart';
 
 class EditorTopBar extends StatefulWidget {
   final TextEditingController searchCtrl;
@@ -11,10 +13,23 @@ class EditorTopBar extends StatefulWidget {
   final List<SearchHit> searchHits;
   final int searchTruncated;
   final SearchScope searchScope;
+
+  /// 当前章标题（替换条提示用；没有选中章时为 null）
   final String? currentChapterTitle;
+
+  /// 卷 / 章 范围下拉
+  final List<Volume> volumes;
+  final String? scopeVolumeId;
+  final String? scopeChapterId;
+  final String? chapterFilterVolumeId;
+  final String currentVolumeTitle;
 
   final ValueChanged<String> onSearch;
   final ValueChanged<SearchScope> onScopeChanged;
+  final ValueChanged<String?> onScopeVolumeChanged;
+  final ValueChanged<String?> onScopeChapterChanged;
+  final ValueChanged<String> onChapterFilterVolumeChanged;
+
   final ValueChanged<SearchHit> onJumpToHit;
   final Set<String> checkedKeys;
   final ValueChanged<SearchHit> onToggleChecked;
@@ -31,13 +46,21 @@ class EditorTopBar extends StatefulWidget {
     required this.searchHits,
     required this.searchTruncated,
     required this.searchScope,
+    required this.volumes,
+    required this.currentVolumeTitle,
     required this.onSearch,
     required this.onScopeChanged,
+    required this.onScopeVolumeChanged,
+    required this.onScopeChapterChanged,
+    required this.onChapterFilterVolumeChanged,
     required this.onJumpToHit,
     required this.checkedKeys,
     required this.onToggleChecked,
     required this.onReplaceChecked,
     required this.onReplaceAllInChapter,
+    this.scopeVolumeId,
+    this.scopeChapterId,
+    this.chapterFilterVolumeId,
     this.currentChapterTitle,
     this.onToggleCollapse,
     this.onOpenTrash,
@@ -47,7 +70,6 @@ class EditorTopBar extends StatefulWidget {
   @override
   EditorTopBarState createState() => EditorTopBarState();
 }
-
 class EditorTopBarState extends State<EditorTopBar> {
   final FocusNode _focus = FocusNode();
   bool _panelOpen = false;
@@ -123,7 +145,10 @@ class EditorTopBarState extends State<EditorTopBar> {
         shortcuts: const {SingleActivator(LogicalKeyboardKey.escape): DismissIntent()},
         child: Actions(actions: {DismissIntent: CallbackAction<DismissIntent>(onInvoke: (_) => _close())},
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            SizedBox(height: 38, child: Container(
+            SizedBox(height: 38, child: SearchOverlay(
+              visible: _panelOpen,
+              panel: _panelOpen ? _buildPanel(hits) : null,
+              anchor: Container(
               constraints: const BoxConstraints(maxWidth: 672),
               decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(AppRadius.pill),
                 border: Border.all(color: _focus.hasFocus ? AppColors.primary : AppColors.outline, width: 1.5),
@@ -144,7 +169,7 @@ class EditorTopBarState extends State<EditorTopBar> {
                 )),
               ]),
             )),
-            if (_panelOpen) _buildPanel(hits),
+            ),
           ]),
         ),
       ),
@@ -172,6 +197,10 @@ class EditorTopBarState extends State<EditorTopBar> {
               _scopeChip('当前卷', SearchScope.volume),
               const SizedBox(width: 6),
               _scopeChip('当前章', SearchScope.chapter),
+              if (widget.searchScope != SearchScope.work) ...[
+                const SizedBox(width: 8),
+                _scopeTargetPicker(),
+              ],
               const Spacer(),
               if (hasQuery)
                 Text(
@@ -308,6 +337,88 @@ class EditorTopBarState extends State<EditorTopBar> {
           ),
         ]),
       ]),
+    );
+  }
+
+  /// 卷范围选卷；章范围选「哪一卷的哪一章」，默认都是当前。
+  Widget _scopeTargetPicker() {
+    final isVolume = widget.searchScope == SearchScope.volume;
+    if (isVolume) {
+      return _dropdown(
+        hint: '当前卷',
+        value: widget.scopeVolumeId,
+        items: [
+          for (final v in widget.volumes) MapEntry(v.id, v.title),
+        ],
+        onChanged: widget.onScopeVolumeChanged,
+      );
+    }
+
+    final filterId = widget.chapterFilterVolumeId;
+    final filterVolume = widget.volumes.where((v) => v.id == filterId).toList();
+    final chapters = filterVolume.isNotEmpty
+        ? filterVolume.first.chapters
+        : (widget.volumes.isEmpty ? const <Chapter>[] : widget.volumes.first.chapters);
+
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      _dropdown(
+        hint: '当前卷',
+        value: widget.chapterFilterVolumeId,
+        items: [for (final v in widget.volumes) MapEntry(v.id, v.title)],
+        onChanged: (id) {
+          if (id != null) widget.onChapterFilterVolumeChanged(id);
+        },
+      ),
+      const SizedBox(width: 6),
+      _dropdown(
+        hint: '当前章',
+        value: widget.scopeChapterId,
+        items: [for (final c in chapters) MapEntry(c.id, c.title)],
+        onChanged: widget.onScopeChapterChanged,
+      ),
+    ]);
+  }
+
+  Widget _dropdown({
+    required String hint,
+    required String? value,
+    required List<MapEntry<String, String>> items,
+    required ValueChanged<String?> onChanged,
+  }) {
+    // 值可能不在列表里（比如换卷了），兜底成「当前」
+    final exists = value != null && items.any((e) => e.key == value);
+    return Container(
+      height: 26,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<String>(
+          value: exists ? value : null,
+          isDense: true,
+          hint: Text(hint, style: const TextStyle(fontSize: 12, color: AppColors.outline)),
+          style: const TextStyle(fontSize: 12, color: AppColors.onSurfaceVariant),
+          icon: const Icon(Icons.arrow_drop_down, size: 16, color: AppColors.outline),
+          items: [
+            DropdownMenuItem<String>(
+              value: null,
+              child: Text(hint, style: const TextStyle(fontSize: 12, color: AppColors.outline)),
+            ),
+            for (final e in items)
+              DropdownMenuItem<String>(
+                value: e.key,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 180),
+                  child: Text(e.value, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12)),
+                ),
+              ),
+          ],
+          onChanged: onChanged,
+        ),
+      ),
     );
   }
 
