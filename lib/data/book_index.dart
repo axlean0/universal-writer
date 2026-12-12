@@ -12,6 +12,7 @@ import '../models/card_model.dart';
 import '../models/editor_models.dart';
 import 'io_adapter.dart';
 import 'project_storage.dart';
+import 'trash_store.dart';
 import 'word_count.dart';
 
 /// 一部作品：摘要 + 它在磁盘上的位置。
@@ -136,28 +137,23 @@ class BookIndex {
     return words;
   }
 
-  /// 扫描回收站。结构：`<数据根>/_回收站/<时间戳>/<编码后的相对路径>`
+  /// 扫描回收站（结构见 TrashStore）。
   static Future<List<TrashEntry>> scanTrash() async {
-    final trashRoot = await ProjectStorage.trashRoot();
+    final items = await TrashStore.list();
     final entries = <TrashEntry>[];
-    for (final stamp in await listSubDirectories(trashRoot)) {
-      final stampDir = joinPath(trashRoot, stamp);
-      final deletedAt = _parseStamp(stamp) ?? DateTime.now();
-      for (final row in await listDirectory(stampDir)) {
-        final relative = Uri.decodeComponent(row.name);
-        final path = joinPath(stampDir, row.name);
-        final book = row.isDirectory ? await _readSummary(path, deletedAt: deletedAt) : null;
-        entries.add(TrashEntry(
-          book: book,
-          name: relative.split('/').last,
-          relativePath: relative,
-          trashPath: path,
-          isDirectory: row.isDirectory,
-          deletedAt: deletedAt,
-        ));
-      }
+    for (final item in items) {
+      final book = item.isDirectory
+          ? await _readSummary(item.trashPath, deletedAt: item.deletedAt)
+          : null;
+      entries.add(TrashEntry(
+        book: book,
+        name: item.name,
+        relativePath: item.relativePath,
+        trashPath: item.trashPath,
+        isDirectory: item.isDirectory,
+        deletedAt: item.deletedAt,
+      ));
     }
-    entries.sort((a, b) => b.deletedAt.compareTo(a.deletedAt));
     return entries;
   }
 
@@ -285,59 +281,40 @@ class BookIndex {
 
   // ── 回收站 ──
 
-  /// 把作品移入回收站（记录里存相对数据根的路径，方便原样还原）。
+  /// 把作品移入回收站。
   static Future<String?> moveToTrash(BookEntry entry) async {
-    final dataRoot = await ProjectStorage.dataRoot();
-    final relative = _relative(dataRoot, entry.dir);
-    if (relative.isEmpty) return null;
-    return _moveToTrashByRelative(relative, entry.dir);
+    final dest = await TrashStore.move(entry.dir);
+    if (dest != null) invalidate();
+    return dest;
   }
 
-  static Future<String?> _moveToTrashByRelative(String relative, String src) async {
-    final stampDir = joinPath(
-      await ProjectStorage.trashRoot(),
-      _stamp(DateTime.now()),
-    );
-    final dest = joinPath(stampDir, Uri.encodeComponent(relative));
-    if (await pathExists(dest)) return null;
-    final ok = await moveDirectory(src, dest);
-    if (ok) invalidate();
-    return ok ? dest : null;
-  }
 
   /// 从回收站还原到原位置；原位置已有同名对象时返回 false，不覆盖。
   static Future<bool> restore(TrashEntry entry) async {
-    final dataRoot = await ProjectStorage.dataRoot();
-    final sep = separatorOf(dataRoot);
-    final target = joinPath(dataRoot, entry.relativePath.replaceAll('/', sep));
-    if (await pathExists(target)) return false;
-    final ok = await moveDirectory(entry.trashPath, target) ||
-        await renamePath(entry.trashPath, target);
-    if (!ok) return false;
-    await _pruneEmptyStampDir(entry.trashPath);
-    invalidate();
-    return true;
+    final ok = await TrashStore.restore(_toItem(entry));
+    if (ok) invalidate();
+    return ok;
   }
 
+  static TrashRecord _toItem(TrashEntry e) => TrashRecord(
+        name: e.name,
+        trashPath: e.trashPath,
+        relativePath: e.relativePath,
+        isDirectory: e.isDirectory,
+        deletedAt: e.deletedAt,
+      );
+
   static Future<bool> deleteForever(TrashEntry entry) async {
-    final ok = await deletePath(entry.trashPath);
-    await _pruneEmptyStampDir(entry.trashPath);
+    final ok = await TrashStore.deleteForever(_toItem(entry));
     invalidate();
     return ok;
   }
 
   static Future<void> clearTrash() async {
-    await deleteDirectory(await ProjectStorage.trashRoot());
+    await TrashStore.clear();
+    invalidate();
   }
 
-  static Future<void> _pruneEmptyStampDir(String path) async {
-    final index = path.lastIndexOf(separatorOf(path));
-    if (index <= 0) return;
-    final parent = path.substring(0, index);
-    if ((await listDirectory(parent)).isEmpty) {
-      await deleteDirectory(parent);
-    }
-  }
 
   // ── 结构迁移（一次性）──
 
@@ -392,25 +369,6 @@ class BookIndex {
 
   // ── 工具 ──
 
-  static String _relative(String root, String path) {
-    final sep = separatorOf(root);
-    final r = root.endsWith(sep) ? root.substring(0, root.length - 1) : root;
-    if (path.length <= r.length) return '';
-    var rel = path.substring(r.length);
-    if (rel.startsWith(sep)) rel = rel.substring(sep.length);
-    return rel.split(sep).join('/');
-  }
 
-  static String _stamp(DateTime t) {
-    String p(int v, [int n = 2]) => v.toString().padLeft(n, '0');
-    return '${p(t.year, 4)}${p(t.month)}${p(t.day)}-${p(t.hour)}${p(t.minute)}${p(t.second)}';
-  }
 
-  static DateTime? _parseStamp(String stamp) {
-    final match = RegExp(r'^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})$')
-        .firstMatch(stamp);
-    if (match == null) return null;
-    int at(int i) => int.tryParse(match.group(i) ?? '') ?? 0;
-    return DateTime(at(1), at(2), at(3), at(4), at(5), at(6));
-  }
 }

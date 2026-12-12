@@ -9,6 +9,7 @@
 import '../models/file_item.dart';
 import 'io_adapter.dart';
 import 'project_storage.dart';
+import 'trash_store.dart';
 
 /// 磁盘上的一项。
 class FileNode {
@@ -230,82 +231,48 @@ class FileSystemService {
 
   // ── 删除（进回收站）──
 
-  static String _stamp(DateTime t) {
-    String p(int v, [int n = 2]) => v.toString().padLeft(n, '0');
-    return '${p(t.year, 4)}${p(t.month)}${p(t.day)}-${p(t.hour)}${p(t.minute)}${p(t.second)}';
-  }
 
   /// 移入回收站，返回回收站里的路径；失败返回 null。
-  static Future<String?> moveToTrash(FileNode node) async {
-    final stampDir = joinPath(await ProjectStorage.trashRoot(), _stamp(DateTime.now()));
-    // 用 URL 编码把相对路径压成一个文件名，整条记录始终是一个可整体移动的对象
-    final dataRoot = await ProjectStorage.dataRoot();
-    final encoded = Uri.encodeComponent(_relative(dataRoot, node.path));
-    final dest = joinPath(stampDir, encoded);
-    if (await pathExists(dest)) return null;
-    final ok = await moveDirectory(node.path, dest) ||
-        await renamePath(node.path, dest);
-    return ok ? dest : null;
-  }
+  static Future<String?> moveToTrash(FileNode node) => TrashStore.move(node.path);
 
   /// 列出回收站。
   static Future<List<TrashEntry>> listTrash() async {
-    final trashRoot = await ProjectStorage.trashRoot();
-    final entries = <TrashEntry>[];
-    for (final stamp in await listSubDirectories(trashRoot)) {
-      final deletedAt = _parseStamp(stamp) ?? DateTime.now();
-      final stampDir = joinPath(trashRoot, stamp);
-      for (final row in await listDirectory(stampDir)) {
-        final relative = Uri.decodeComponent(row.name);
-        final parts = relative.split('/');
-        entries.add(TrashEntry(
-          name: parts.last,
-          relativePath: relative,
-          trashPath: joinPath(stampDir, row.name),
-          isDirectory: row.isDirectory,
-          deletedAt: deletedAt,
-        ));
-      }
-    }
-    entries.sort((a, b) => b.deletedAt.compareTo(a.deletedAt));
-    return entries;
+    final items = await TrashStore.list();
+    return [
+      for (final item in items)
+        TrashEntry(
+          name: item.name,
+          relativePath: item.relativePath,
+          trashPath: item.trashPath,
+          isDirectory: item.isDirectory,
+          deletedAt: item.deletedAt,
+        ),
+    ];
   }
 
   /// 恢复到原位置；原位置已有同名对象时返回 false，不覆盖。
-  static Future<bool> restore(TrashEntry entry) async {
-    final root = await ProjectStorage.dataRoot();
-    final target = joinPath(root, entry.relativePath.replaceAll('/', separatorOf(root)));
-    if (await pathExists(target)) return false;
-    final ok = await moveDirectory(entry.trashPath, target) ||
-        await renamePath(entry.trashPath, target);
-    if (!ok) return false;
-    await _pruneEmptyStampDir(entry.trashPath);
-    return true;
-  }
+  static Future<bool> restore(TrashEntry entry) => TrashStore.restore(TrashRecord(
+        name: entry.name,
+        trashPath: entry.trashPath,
+        relativePath: entry.relativePath,
+        isDirectory: entry.isDirectory,
+        deletedAt: entry.deletedAt,
+      ));
 
-  static Future<void> deleteForever(TrashEntry entry) async {
-    await deletePath(entry.trashPath);
-    await _pruneEmptyStampDir(entry.trashPath);
-  }
+  static Future<void> deleteForever(TrashEntry entry) => TrashStore.deleteForever(
+        TrashRecord(
+          name: entry.name,
+          trashPath: entry.trashPath,
+          relativePath: entry.relativePath,
+          isDirectory: entry.isDirectory,
+          deletedAt: entry.deletedAt,
+        ),
+      );
 
-  static Future<void> clearTrash() async {
-    await deleteDirectory(await ProjectStorage.trashRoot());
-  }
+  static Future<void> clearTrash() => TrashStore.clear();
 
   /// 时间戳目录空了就删掉，回收站里不堆空壳。
-  static Future<void> _pruneEmptyStampDir(String path) async {
-    final parent = _parentOf(path);
-    if ((await listDirectory(parent)).isEmpty) {
-      await deleteDirectory(parent);
-    }
-  }
 
-  static DateTime? _parseStamp(String stamp) {
-    final match = RegExp(r'^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})$').firstMatch(stamp);
-    if (match == null) return null;
-    int at(int i) => int.tryParse(match.group(i) ?? '') ?? 0;
-    return DateTime(at(1), at(2), at(3), at(4), at(5), at(6));
-  }
 
   // ── 其他 ──
 

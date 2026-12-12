@@ -14,6 +14,17 @@
 
 namespace {
 
+// UTF-8 -> 宽字符。
+std::wstring Utf8ToWide(const std::string& utf8) {
+  if (utf8.empty()) return std::wstring();
+  int size = MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(),
+                                 static_cast<int>(utf8.size()), nullptr, 0);
+  std::wstring out(size, 0);
+  MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(),
+                      static_cast<int>(utf8.size()), out.data(), size);
+  return out;
+}
+
 // 宽字符 -> UTF-8，交给 Dart 侧使用。
 std::string ToUtf8(const std::wstring& wide) {
   if (wide.empty()) return std::string();
@@ -116,6 +127,30 @@ bool FlutterWindow::OnCreate() {
             list.push_back(flutter::EncodableValue(path));
           }
           result->Success(flutter::EncodableValue(list));
+        } else if (call.method_name() == "openPath") {
+          // 用系统默认程序打开文件（资源管理器双击等价行为）
+          std::string path;
+          if (const auto* args =
+                  std::get_if<flutter::EncodableMap>(call.arguments())) {
+            auto it = args->find(flutter::EncodableValue("path"));
+            if (it != args->end()) {
+              if (const auto* value = std::get_if<std::string>(&it->second)) {
+                path = *value;
+              }
+            }
+          }
+          if (path.empty()) {
+            result->Error("bad_args", "path is empty");
+            return;
+          }
+          auto wide = Utf8ToWide(path);
+          HINSTANCE code = ShellExecuteW(nullptr, L"open", wide.c_str(),
+                                         nullptr, nullptr, SW_SHOWNORMAL);
+          if (reinterpret_cast<INT_PTR>(code) <= 32) {
+            result->Error("open_failed", "ShellExecute failed");
+          } else {
+            result->Success();
+          }
         } else {
           result->NotImplemented();
         }

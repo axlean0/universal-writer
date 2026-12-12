@@ -36,6 +36,19 @@ class ImportBridge {
     return _drops.stream;
   }
 
+  /// 用系统默认程序打开一个文件（等价于在资源管理器里双击）。
+  /// 失败返回 false，由调用方决定是否提示。
+  static Future<bool> openPath(String path) async {
+    try {
+      await _channel.invokeMethod<void>('openPath', {'path': path});
+      return true;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   /// 打开系统文件选择框，支持多选。取消或平台不支持时返回空列表。
   static Future<List<String>> pickFiles() async {
     _ensureListening();

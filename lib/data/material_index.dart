@@ -10,6 +10,7 @@ import 'dart:io' show Platform;
 
 import '../models/material_item.dart';
 import 'file_system_service.dart';
+import 'import_bridge.dart';
 import 'io_adapter.dart';
 import 'project_storage.dart';
 
@@ -161,9 +162,13 @@ class MaterialIndex {
   static Future<void> deleteForever(TrashEntry entry) =>
       FileSystemService.deleteForever(entry);
 
-  /// 用系统程序打开素材。
-  static Future<bool> open(MaterialEntry entry) =>
-      openInSystemFileManager(entry.path);
+  /// 用系统默认程序打开素材（走原生 ShellExecute，最可靠）。
+  static Future<bool> open(MaterialEntry entry) async {
+    final ok = await ImportBridge.openPath(entry.path);
+    if (ok) return true;
+    // 原生通道不可用时退回旧方式
+    return openInSystemFileManager(entry.path);
+  }
 
   /// 当前可上传到的作品名列表（用于上传时选择归属）。
   static Future<List<String>> workNames() async {
