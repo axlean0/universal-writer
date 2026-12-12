@@ -16,7 +16,9 @@ class EditorTopBar extends StatefulWidget {
   final ValueChanged<String> onSearch;
   final ValueChanged<SearchScope> onScopeChanged;
   final ValueChanged<SearchHit> onJumpToHit;
-  final ValueChanged<SearchHit> onReplaceHit;
+  final Set<String> checkedKeys;
+  final ValueChanged<SearchHit> onToggleChecked;
+  final VoidCallback onReplaceChecked;
   final VoidCallback onReplaceAllInChapter;
   final VoidCallback? onToggleCollapse;
   final VoidCallback? onOpenTrash;
@@ -32,7 +34,9 @@ class EditorTopBar extends StatefulWidget {
     required this.onSearch,
     required this.onScopeChanged,
     required this.onJumpToHit,
-    required this.onReplaceHit,
+    required this.checkedKeys,
+    required this.onToggleChecked,
+    required this.onReplaceChecked,
     required this.onReplaceAllInChapter,
     this.currentChapterTitle,
     this.onToggleCollapse,
@@ -214,10 +218,24 @@ class EditorTopBarState extends State<EditorTopBar> {
           Row(children: [
             const Icon(Icons.article_outlined, size: 14, color: AppColors.primary),
             const SizedBox(width: 6),
-            Text(hit.isTitleMatch ? '标题命中' : hit.chapterTitle,
-                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.primary)),
+            Expanded(child: Text(hit.isTitleMatch ? '标题命中' : hit.chapterTitle,
+                maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.primary))),
             const SizedBox(width: 8),
             Text(hit.volumeTitle, style: const TextStyle(fontSize: 11, color: AppColors.outline)),
+            if (_findReplaceMode) ...[
+              const SizedBox(width: 8),
+              // 勾选后才能替换，避免误操作
+              SizedBox(
+                width: 22, height: 22,
+                child: Checkbox(
+                  value: widget.checkedKeys.contains(hitKey(hit)),
+                  onChanged: (_) => widget.onToggleChecked(hit),
+                  visualDensity: VisualDensity.compact,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+              ),
+            ],
           ]),
           const SizedBox(height: 4),
           _highlighted(hit.snippet, hit.snippetMatchStart, widget.searchCtrl.text.length),
@@ -274,7 +292,11 @@ class EditorTopBarState extends State<EditorTopBar> {
         ]),
         const SizedBox(height: 8),
         Row(children: [
-          _actionChip('替换本条', true, null),
+          _actionChip(
+            '替换选中（${widget.checkedKeys.length}）',
+            true,
+            widget.checkedKeys.isEmpty ? null : widget.onReplaceChecked,
+          ),
           const SizedBox(width: 8),
           _actionChip('当前章全部替换', true, widget.onReplaceAllInChapter),
           const SizedBox(width: 8),

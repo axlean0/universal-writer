@@ -47,6 +47,7 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
   List<SearchHit> _searchHits = [];
   int _searchTruncated = 0;
   SearchScope _searchScope = SearchScope.work;
+  final Set<String> _checked = {};
 
   /// 卡片筛选条件：正文-卡片的「筛选」与剧作-卡片的「卡片统计」共用一份。
   CardFilter _cardFilter = CardFilter.all;
@@ -204,19 +205,32 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
 
   // ── 搜索 ──
 
+  /// 当前章所在卷的 ID（不依赖 activeVolumeId，那个可能是空的）。
+  String? get _currentVolumeId {
+    final chapterId = _c.activeChapterId;
+    if (chapterId == null) return _c.activeVolumeId;
+    for (final v in _c.book.volumes) {
+      for (final c in v.chapters) {
+        if (c.id == chapterId) return v.id;
+      }
+    }
+    return _c.activeVolumeId;
+  }
+
   void _search(String q) {
     final result = searchBook(
       _c.book,
       SearchQuery(
         text: q,
         scope: _searchScope,
-        volumeId: _c.activeVolumeId,
+        volumeId: _currentVolumeId,
         chapterId: _c.activeChapterId,
       ),
     );
     setState(() {
       _searchHits = result.hits;
       _searchTruncated = result.truncated;
+      _checked.clear(); // 结果变了，之前的勾选作废
     });
   }
 
@@ -237,19 +251,45 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
     });
   }
 
-  /// 替换单条。
-  void _replaceHit(SearchHit hit) {
-    if (hit.isTitleMatch) return;
-    final chapter = _c.chapterById(hit.chapterId);
-    if (chapter == null) return;
-    final before = chapter.body;
-    final done = replaceOne(chapter, hit.bodyStart, _searchCtrl.text, _replaceCtrl.text);
-    if (!done) {
-      _toast('这一处已经变了，重新搜索一下');
+  void _toggleChecked(SearchHit hit) {
+    final key = hitKey(hit);
+    setState(() {
+      if (!_checked.remove(key)) _checked.add(key);
+    });
+  }
+
+  /// 替换所有勾选的命中。
+  void _replaceChecked() {
+    final targets = _searchHits
+        .where((h) => _checked.contains(hitKey(h)))
+        .toList();
+    if (targets.isEmpty) {
+      _toast('先勾选要替换的条目');
       return;
     }
-    _commitEdit(chapter, previousBody: before);
+    // 记下每章替换前的正文，便于撤销
+    final before = <String, String>{};
+    for (final hit in targets) {
+      final chapter = _c.chapterById(hit.chapterId);
+      if (chapter != null) before[chapter.id] = chapter.body;
+    }
+
+    final count = replaceHits(_c.book, targets, _searchCtrl.text, _replaceCtrl.text);
+    if (count == 0) {
+      _toast('这些位置已经变了，重新搜索一下');
+      return;
+    }
+
+    _editorKey.currentState?.reloadFromModel();
+    for (final entry in before.entries) {
+      final chapter = _c.chapterById(entry.key);
+      if (chapter != null) {
+        DocumentStore.i.recordChapterBodyEdit(chapter, previousBody: entry.value);
+      }
+    }
+    unawaited(DocumentStore.i.saveNow());
     _search(_searchCtrl.text);
+    _toast('已替换 $count 处');
   }
 
   /// 当前章全部替换。
@@ -430,7 +470,9 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
                   onSearch: _search,
                   onScopeChanged: _setScope,
                   onJumpToHit: _jumpToHit,
-                  onReplaceHit: _replaceHit,
+                  checkedKeys: _checked,
+                  onToggleChecked: _toggleChecked,
+                  onReplaceChecked: _replaceChecked,
                   onReplaceAllInChapter: _replaceAllInChapter,
                   onToggleCollapse: _c.toggleTop,
                 ),

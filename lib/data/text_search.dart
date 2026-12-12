@@ -37,6 +37,10 @@ class SearchHit {
   });
 }
 
+/// 勾选命中项时用的稳定标识（重新搜索后同一条仍是同一个 key）。
+String hitKey(SearchHit hit) =>
+    '${hit.chapterId}|${hit.bodyStart}|${hit.matchLength}|${hit.isTitleMatch}';
+
 class SearchQuery {
   final String text;
   final SearchScope scope;
@@ -126,11 +130,23 @@ SearchResultSet searchBook(EditorBook book, SearchQuery query) {
         final end = at + text.length + kSnippetContext > c.body.length
             ? c.body.length
             : at + text.length + kSnippetContext;
-        var snippet = c.body.substring(start, end);
-        // 片段里把换行压成空格，列表才好显示
-        snippet = snippet.replaceAll(RegExp(r'\s+'), ' ');
-        final trimmed = snippet.trim();
-        final leadTrim = snippet.length - snippet.replaceFirst(RegExp(r'^\s+'), '').length;
+
+        // 片段拆成「前文 / 关键词 / 后文」三段分别压空白，
+        // 这样高亮位置就等于压缩后前文的长度，不会错位
+        var before = c.body.substring(start, at).replaceAll(RegExp(r'\s+'), ' ');
+        var after =
+            c.body.substring(at + text.length, end).replaceAll(RegExp(r'\s+'), ' ');
+        final matched = c.body.substring(at, at + text.length);
+
+        // 只去掉片段两端的空白，并且同步修正高亮偏移
+        final leadSpaces =
+            before.length - before.replaceFirst(RegExp(r'^\s+'), '').length;
+        before = before.substring(leadSpaces);
+        final trailSpaces =
+            after.length - after.replaceFirst(RegExp(r'\s+$'), '').length;
+        after = after.substring(0, after.length - trailSpaces);
+
+        final snippet = before + matched + after;
 
         hits.add(SearchHit(
           chapterId: c.id,
@@ -138,8 +154,8 @@ SearchResultSet searchBook(EditorBook book, SearchQuery query) {
           volumeTitle: v.title,
           bodyStart: at,
           matchLength: text.length,
-          snippet: trimmed,
-          snippetMatchStart: (at - start - leadTrim).clamp(0, trimmed.length),
+          snippet: snippet,
+          snippetMatchStart: before.length,
           isTitleMatch: false,
         ));
         perChapter++;
@@ -169,6 +185,35 @@ int replaceAllInChapter(Chapter chapter, String from, String to) {
   buffer.write(result.substring(index));
   chapter.body = buffer.toString();
   chapter.wordCount = countWords(chapter.body);
+  return count;
+}
+
+/// 批量替换若干命中（顺序不限），同一章从后往前替换以保证位置有效。
+/// 返回实际替换的条数。
+int replaceHits(EditorBook book, List<SearchHit> selected, String from, String to) {
+  if (from.isEmpty || selected.isEmpty) return 0;
+
+  final byChapter = <String, List<SearchHit>>{};
+  for (final hit in selected) {
+    if (hit.isTitleMatch) continue;
+    byChapter.putIfAbsent(hit.chapterId, () => []).add(hit);
+  }
+
+  var count = 0;
+  for (final entry in byChapter.entries) {
+    Chapter? chapter;
+    for (final v in book.volumes) {
+      for (final c in v.chapters) {
+        if (c.id == entry.key) chapter = c;
+      }
+    }
+    if (chapter == null) continue;
+
+    final hits = entry.value..sort((a, b) => b.bodyStart.compareTo(a.bodyStart));
+    for (final hit in hits) {
+      if (replaceOne(chapter, hit.bodyStart, from, to)) count++;
+    }
+  }
   return count;
 }
 

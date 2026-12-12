@@ -105,4 +105,39 @@ void main() {
   test('空关键词不产生结果', () {
     expect(searchBook(_book(), const SearchQuery(text: '')).isEmpty, isTrue);
   });
+
+  test('关键词前面有换行时，高亮位置依然正确', () {
+    final book = EditorBook(id: 'b', title: 'b', volumes: [
+      Volume(id: 'v', title: 'v', order: 0, chapters: [
+        Chapter(
+          id: 'c',
+          title: 't',
+          body: '第一行。\n\n第二行有镜子。\n第三行。',
+          order: 0,
+        ),
+      ]),
+    ]);
+    final result = searchBook(book, const SearchQuery(text: '镜子'));
+    final hit = result.hits.single;
+    expect(
+      hit.snippet.substring(hit.snippetMatchStart, hit.snippetMatchStart + 2),
+      '镜子',
+      reason: '高亮位置必须正好是关键词',
+    );
+  });
+
+  test('批量替换勾选的多条：同一章从后往前替换，位置不会串', () {
+    final chapter = Chapter(
+        id: 'c', title: 't', body: '镜子在第一处，镜子在第二处，镜子在第三处。', order: 0);
+    final book = EditorBook(id: 'b', title: 'b', volumes: [
+      Volume(id: 'v', title: 'v', order: 0, chapters: [chapter]),
+    ]);
+    final hits = searchBook(book, const SearchQuery(text: '镜子')).hits;
+    expect(hits.length, 3);
+
+    // 只替换第 1 和第 3 处
+    final count = replaceHits(book, [hits[0], hits[2]], '镜子', '灯');
+    expect(count, 2);
+    expect(chapter.body, '灯在第一处，镜子在第二处，灯在第三处。');
+  });
 }

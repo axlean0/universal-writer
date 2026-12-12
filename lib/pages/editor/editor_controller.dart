@@ -118,7 +118,13 @@ class EditorController extends ChangeNotifier {
 
   void selectChapter(String chapterId) {
     activeChapterId = chapterId;
-    activeVolumeId = null;
+    // 顺手记住这一章属于哪一卷：搜索「当前卷」和剧作模式都要用
+    for (final v in book.volumes) {
+      if (v.chapters.any((c) => c.id == chapterId)) {
+        activeVolumeId = v.id;
+        break;
+      }
+    }
     notifyListeners();
   }
 

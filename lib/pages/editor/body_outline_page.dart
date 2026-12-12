@@ -41,6 +41,7 @@ class BodyOutlinePage extends StatefulWidget {
 class BodyOutlinePageState extends State<BodyOutlinePage> {
   late TextEditingController _titleCtrl;
   late TextEditingController _bodyCtrl;
+  final FocusNode _bodyFocus = FocusNode();
 
   /// 程序化改文本（切章回填、撤销重做）时置位，避免把「回填」当成用户输入。
   bool _suppressEcho = false;
@@ -57,14 +58,14 @@ class BodyOutlinePageState extends State<BodyOutlinePage> {
 
   int get wordCount => countWords(_bodyCtrl.text);
 
-  /// 把光标定位到正文某个位置（搜索结果跳转用）。
+  /// 把正文某一段选中并滚动到可见（搜索结果跳转用）。
   void selectRange(int start, int length) {
     if (start < 0) return;
     final end = (start + length).clamp(0, _bodyCtrl.text.length);
-    _bodyCtrl.selection = TextSelection(
-      baseOffset: start.clamp(0, end),
-      extentOffset: end,
-    );
+    final safeStart = start.clamp(0, end);
+    // 先聚焦，选区才会显示出来；再设选区，输入框会自动滚到那一行
+    _bodyFocus.requestFocus();
+    _bodyCtrl.selection = TextSelection(baseOffset: safeStart, extentOffset: end);
   }
 
   @override
@@ -190,6 +191,7 @@ class BodyOutlinePageState extends State<BodyOutlinePage> {
             const SizedBox(height: 40),
             TextField(
               controller: _bodyCtrl,
+              focusNode: _bodyFocus,
               readOnly: widget.readOnly,
               maxLines: null,
               style: bodyStyle,
