@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import '../../models/editor_models.dart';
+import '../../data/settings_store.dart';
 import '../../theme/app_theme.dart';
 import '../../data/word_count.dart';
 
@@ -147,12 +148,20 @@ class BodyOutlinePageState extends State<BodyOutlinePage> {
 
   @override
   Widget build(BuildContext context) {
+    // 排版跟随「设置 → 编辑器」里的字号 / 行高 / 页宽 / 字体
+    final settings = SettingsStore.i.value;
+    final bodyStyle = TextStyle(
+      fontSize: settings.fontSize,
+      fontWeight: FontWeight.w400,
+      height: settings.lineHeight,
+      color: AppColors.onSurfaceVariant,
+    );
     return Container(
       color: AppColors.background,
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(32, 0, 32, 32),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 672),
+          constraints: BoxConstraints(maxWidth: settings.pageWidth),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             TextField(
               controller: _titleCtrl,
@@ -173,12 +182,10 @@ class BodyOutlinePageState extends State<BodyOutlinePage> {
               controller: _bodyCtrl,
               readOnly: widget.readOnly,
               maxLines: null,
-              style: const TextStyle(fontSize: 18,
-                  fontWeight: FontWeight.w400, height: 1.8, color: AppColors.onSurfaceVariant),
-              decoration: const InputDecoration(
+              style: bodyStyle,
+              decoration: InputDecoration(
                 hintText: '开始您的创作之旅...',
-                hintStyle: TextStyle(fontSize: 18,
-                    color: AppColors.outlineVariant, height: 1.8),
+                hintStyle: bodyStyle.copyWith(color: AppColors.outlineVariant),
                 border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none,
                 filled: false, isDense: true, contentPadding: EdgeInsets.zero,
               ),

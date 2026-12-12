@@ -9,6 +9,7 @@ import '../../data/document_commands.dart';
 import '../../data/document_store.dart';
 import '../../data/stats_store.dart';
 import '../../data/editor_repository.dart';
+import '../../data/settings_store.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/editor/card_edit_dialog.dart';
 import '../../widgets/editor/chapter_tree.dart';
@@ -245,6 +246,7 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
       _c.setMode(widget.initialMode);
     }
     _c.startClock();
+    SettingsStore.i.addListener(_onSettingsChanged);
   }
 
   void _onStoreChanged() {
@@ -271,8 +273,13 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
     }
   }
 
+  void _onSettingsChanged() {
+    if (mounted) setState(() {}); // 改了字号/行高/页宽，编辑器立刻跟着变
+  }
+
   @override
   void dispose() {
+    SettingsStore.i.removeListener(_onSettingsChanged);
     WidgetsBinding.instance.removeObserver(this);
     _c.removeListener(_onControllerChanged);
     DocumentStore.i.removeListener(_onStoreChanged);

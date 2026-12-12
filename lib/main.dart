@@ -1,12 +1,17 @@
 import 'package:flutter/material.dart';
-import 'theme/app_theme.dart';
+
+import 'data/settings_store.dart';
 import 'pages/bookshelf_page.dart';
 import 'pages/files_page.dart';
 import 'pages/materials_page.dart';
-import 'pages/stats_page.dart';
 import 'pages/settings_page.dart';
+import 'pages/stats_page.dart';
+import 'theme/app_theme.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  // 先把设置读出来，界面一出来就是对的字体和页面
+  await SettingsStore.i.load();
   runApp(const UniversalWriterApp());
 }
 
@@ -18,7 +23,24 @@ class UniversalWriterApp extends StatefulWidget {
 }
 
 class _UniversalWriterAppState extends State<UniversalWriterApp> {
-  String _currentPage = 'writing';
+  late String _currentPage;
+
+  @override
+  void initState() {
+    super.initState();
+    _currentPage = SettingsStore.i.value.startPage;
+    SettingsStore.i.addListener(_onSettingsChanged);
+  }
+
+  @override
+  void dispose() {
+    SettingsStore.i.removeListener(_onSettingsChanged);
+    super.dispose();
+  }
+
+  void _onSettingsChanged() {
+    if (mounted) setState(() {});
+  }
 
   void _navigateTo(String page) {
     setState(() => _currentPage = page);
@@ -26,12 +48,18 @@ class _UniversalWriterAppState extends State<UniversalWriterApp> {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
+    final settings = SettingsStore.i.value;
+    // 护眼模式：整体压一层暖色，比逐个改颜色可靠
+    Widget app = MaterialApp(
       title: 'Universal Writer — 通用写作',
       debugShowCheckedModeBanner: false,
-      theme: buildAppTheme(),
+      theme: buildAppTheme(fontFamily: settings.fontFamily),
       home: _buildPage(),
     );
+    if (settings.theme == AppThemeMode.eyeCare) {
+      app = ColorFiltered(colorFilter: eyeCareFilter, child: app);
+    }
+    return app;
   }
 
   Widget _buildPage() {

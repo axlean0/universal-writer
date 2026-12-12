@@ -3,6 +3,7 @@ import 'dart:io' show Platform;
 import 'package:flutter/material.dart';
 
 import '../data/backup_service.dart';
+import '../data/settings_store.dart';
 import '../data/book_index.dart' show BookIndex;
 import '../data/import_bridge.dart';
 import '../data/io_adapter.dart';
@@ -28,7 +29,7 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
-  int _tabIndex = 5; // default: 关于
+  int _tabIndex = 0; // 默认停在「编辑器」
   final _searchCtrl = TextEditingController();
   final _searchFocus = FocusNode();
   String _query = '';
@@ -47,15 +48,15 @@ class _SettingsPageState extends State<SettingsPage> {
   Future<void> _loadDataRoot() async {
     final root = await ProjectStorage.dataRoot();
     if (!mounted) return;
-    setState(() => _dataRoot = root);
+    _set(() => _dataRoot = root);
   }
 
   /// 导出备份：整个数据目录打成一个 zip，放到「备份」文件夹里。
   Future<void> _exportBackup() async {
-    setState(() => _exporting = true);
+    _set(() => _exporting = true);
     final path = await BackupService.export();
     if (!mounted) return;
-    setState(() => _exporting = false);
+    _set(() => _exporting = false);
     if (path == null) {
       _toast('导出失败：可能是磁盘空间不足或没有写入权限');
       return;
@@ -88,11 +89,11 @@ class _SettingsPageState extends State<SettingsPage> {
     );
     if (sure != true || !mounted) return;
 
-    setState(() => _exporting = true);
+    _set(() => _exporting = true);
     final report = await BackupService.restore(zip);
     BookIndex.invalidate();
     if (!mounted) return;
-    setState(() => _exporting = false);
+    _set(() => _exporting = false);
     _toast(report.errors.isEmpty
         ? report.summary
         : '${report.summary}；${report.errors.first}');
@@ -150,16 +151,75 @@ class _SettingsPageState extends State<SettingsPage> {
   void _searchAndGo(String keyword) {
     final idx = _searchIndex[keyword];
     if (idx != null) {
-      setState(() { _tabIndex = idx; _query = ''; _searchCtrl.clear(); });
+      _set(() { _tabIndex = idx; _query = ''; _searchCtrl.clear(); });
       _searchFocus.unfocus();
       return;
     }
+  }
+
+  /// 所有 setState 都走这里：改完界面顺手把设置存起来。
+  void _set(VoidCallback fn) {
+    setState(fn);
+    _syncToStore();
+  }
+
+  /// 把界面上的本地状态同步到设置存储（内存立即生效，落盘防抖）。
+  void _syncToStore() {
+    const saveDelay = {'0.4秒': 400, '1秒': 1000, '2秒': 2000};
+    const backupFreq = {'退出时': 'exit', '每小时': 'hourly', '每天': 'daily'};
+    const backupKeep = {'5份': 5, '10份': 10, '20份': 20};
+    const startPages = {
+      '写作': 'writing',
+      '文件': 'files',
+      '素材': 'materials',
+      '统计': 'stats',
+    };
+    SettingsStore.i.update((s) {
+      s.fontFamily = _fontFamily;
+      s.fontSize = _fontSize;
+      s.lineHeight = _lineHeight;
+      s.pageWidth = _pageWidth;
+      s.autoSave = _autoSave;
+      s.autoSaveDelayMs = saveDelay[_saveInterval] ?? 400;
+      s.undoLimit = _historyCount;
+      s.autoBackup = _autoBackup;
+      s.backupFreq = backupFreq[_backupFreq] ?? 'exit';
+      s.backupKeep = backupKeep[_backupCount] ?? 10;
+      s.trashDays = _trashDays;
+      s.theme = AppThemeMode
+          .values[_themeIndex.clamp(0, AppThemeMode.values.length - 1)];
+      s.startPage = startPages[_startPage] ?? 'writing';
+    });
   }
 
   @override
   void initState() {
     super.initState();
     _loadDataRoot();
+    // 用已保存的设置初始化界面
+    final saved = SettingsStore.i.value;
+    _fontFamily = saved.fontFamily;
+    _fontSize = saved.fontSize;
+    _lineHeight = saved.lineHeight;
+    _pageWidth = saved.pageWidth;
+    _autoSave = saved.autoSave;
+    _autoBackup = saved.autoBackup;
+    _trashDays = saved.trashDays;
+    _historyCount = saved.undoLimit;
+    _themeIndex = saved.theme.index;
+    _startPage = const {
+          'writing': '写作',
+          'files': '文件',
+          'materials': '素材',
+          'stats': '统计',
+        }[saved.startPage] ??
+        '写作';
+    _saveInterval = const {400: '0.4秒', 1000: '1秒', 2000: '2秒'}[saved.autoSaveDelayMs] ??
+        '0.4秒';
+    _backupFreq =
+        const {'exit': '退出时', 'hourly': '每小时', 'daily': '每天'}[saved.backupFreq] ??
+            '退出时';
+    _backupCount = '${saved.backupKeep}份';
     _trashCtrl = TextEditingController(text: '$_trashDays');
     _historyCtrl = TextEditingController(text: '$_historyCount');
   }
@@ -205,11 +265,11 @@ class _SettingsPageState extends State<SettingsPage> {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         child: Row(children: [
           Expanded(child: TapRegion(
-            onTapOutside: (_) { _searchFocus.unfocus(); setState(() => _query = ''); },
+            onTapOutside: (_) { _searchFocus.unfocus(); _set(() => _query = ''); },
             child: Shortcuts(
               shortcuts: const {SingleActivator(LogicalKeyboardKey.escape): DismissIntent()},
               child: Actions(actions: {DismissIntent: CallbackAction<DismissIntent>(
-                onInvoke: (_) { _searchFocus.unfocus(); setState(() => _query = ''); })},
+                onInvoke: (_) { _searchFocus.unfocus(); _set(() => _query = ''); })},
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
                   SizedBox(height: 38, child: Container(
                     constraints: const BoxConstraints(maxWidth: 672),
@@ -221,7 +281,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         child: Icon(Icons.search, size: 20, color: AppColors.outline)),
                       Expanded(child: TextField(
                         controller: _searchCtrl, focusNode: _searchFocus,
-                        onChanged: (v) => setState(() => _query = v),
+                        onChanged: (v) => _set(() => _query = v),
                         style: const TextStyle(fontSize: 15, color: AppColors.onSurface),
                         decoration: const InputDecoration(
                           hintText: '搜索设置',
@@ -288,7 +348,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     borderRadius: BorderRadius.circular(AppRadius.lg),
                     child: InkWell(
                       borderRadius: BorderRadius.circular(AppRadius.lg),
-                      onTap: () => setState(() => _tabIndex = i),
+                      onTap: () => _set(() => _tabIndex = i),
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                         decoration: BoxDecoration(
@@ -352,15 +412,15 @@ class _SettingsPageState extends State<SettingsPage> {
               border: Border.all(color: AppColors.outlineVariant)),
             child: DropdownButtonHideUnderline(
               child: DropdownButton<String>(isExpanded: true, value: _fontFamily,
-                items: ['Source Serif 4', 'Manrope', 'System Mono']
-                    .map((s) => DropdownMenuItem<String>(value: s, child: Text(s, style: const TextStyle(fontSize: 15)))).toList(),
-                onChanged: (v) => setState(() => _fontFamily = v ?? 'Source Serif 4')),
+                items: FontOption.options
+                    .map((o) => DropdownMenuItem<String>(value: o.family, child: Text(o.label, style: const TextStyle(fontSize: 15)))).toList(),
+                onChanged: (v) => _set(() => _fontFamily = v ?? 'SimHei')),
             ),
           ),
           const SizedBox(height: 24),
-          _slider('字号', _fontSize, 12, 32, 1, 'px', (v) => setState(() => _fontSize = v)),
+          _slider('字号', _fontSize, 12, 32, 1, 'px', (v) => _set(() => _fontSize = v)),
           const SizedBox(height: 24),
-          _slider('行间距', _lineHeight, 1.0, 2.5, 0.1, 'x', (v) => setState(() => _lineHeight = v)),
+          _slider('行间距', _lineHeight, 1.0, 2.5, 0.1, 'x', (v) => _set(() => _lineHeight = v)),
         ]);
         final preview = Container(
           padding: const EdgeInsets.all(24),
@@ -442,36 +502,36 @@ class _SettingsPageState extends State<SettingsPage> {
       ]),
       const SizedBox(height: 32),
       _sec('自动保存', [
-        _toggle('自动保存您的所有修改', _autoSave, (v) => setState(() => _autoSave = v)),
+        _toggle('自动保存您的所有修改', _autoSave, (v) => _set(() => _autoSave = v)),
         if (_autoSave) ...[
           const SizedBox(height: 16),
           Container(padding: const EdgeInsets.only(left: 20),
             decoration: const BoxDecoration(border: Border(left: BorderSide(color: AppColors.outlineVariant, width: 2))),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              _dropdown('保存间隔', ['10秒', '30秒', '1分钟', '3分钟', '5分钟', '10分钟'], _saveInterval, (v) => setState(() => _saveInterval = v)),
+              _dropdown('保存间隔', ['0.4秒', '1秒', '2秒'], _saveInterval, (v) => _set(() => _saveInterval = v)),
               const SizedBox(height: 14),
-              _check('空闲时自动保存', _idleSave, (v) => setState(() => _idleSave = v)),
+              _check('空闲时自动保存', _idleSave, (v) => _set(() => _idleSave = v)),
               const SizedBox(height: 8),
-              _check('显示保存状态', _showSaveStatus, (v) => setState(() => _showSaveStatus = v)),
+              _check('显示保存状态', _showSaveStatus, (v) => _set(() => _showSaveStatus = v)),
             ])),
         ],
       ]),
       const SizedBox(height: 32),
       _sec('自动备份', [
-        _toggle('定期在后台创建完整的数据库备份', _autoBackup, (v) => setState(() => _autoBackup = v)),
+        _toggle('定期在后台创建完整的数据库备份', _autoBackup, (v) => _set(() => _autoBackup = v)),
         if (_autoBackup) ...[
           const SizedBox(height: 16),
           Container(padding: const EdgeInsets.only(left: 20),
             decoration: const BoxDecoration(border: Border(left: BorderSide(color: AppColors.outlineVariant, width: 2))),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              _dropdown('备份频率', ['30分钟', '1小时'], _backupFreq, (v) => setState(() => _backupFreq = v)),
+              _dropdown('备份频率', ['退出时', '每小时', '每天'], _backupFreq, (v) => _set(() => _backupFreq = v)),
               const SizedBox(height: 14),
-              _dropdown('备份保留数量', ['5份', '10份', '20份', '30份', '无限'], _backupCount, (v) => setState(() => _backupCount = v)),
+              _dropdown('备份保留数量', ['5份', '10份', '20份'], _backupCount, (v) => _set(() => _backupCount = v)),
               const SizedBox(height: 14),
-              _check('退出软件时备份', _exitBackup, (v) => setState(() => _exitBackup = v)),
+              _check('退出软件时备份', _exitBackup, (v) => _set(() => _exitBackup = v)),
               const SizedBox(height: 16),
-              OutlinedButton.icon(onPressed: () {}, style: _outlineStyle(),
-                icon: const Icon(Icons.history, size: 18), label: const Text('历史备份管理', style: TextStyle(fontSize: 13))),
+              OutlinedButton.icon(onPressed: null, style: _outlineStyle(),
+                icon: const Icon(Icons.history, size: 18), label: const Text('历史备份管理（暂未开放）', style: TextStyle(fontSize: 13))),
             ])),
         ],
       ]),
@@ -479,15 +539,15 @@ class _SettingsPageState extends State<SettingsPage> {
       _sec('云端与恢复', [
         Row(children: [
           SizedBox(width: 180, child: FilledButton.icon(
-            onPressed: () {}, style: _btnStyle(),
-            icon: const Icon(Icons.cloud_upload, size: 20), label: const Text('上传云端', style: TextStyle(fontSize: 15)),
+            onPressed: null, style: _btnStyle(),
+            icon: const Icon(Icons.cloud_upload, size: 20), label: const Text('上传云端（暂未开放）', style: TextStyle(fontSize: 15)),
           )),
           const SizedBox(width: 16),
-          OutlinedButton.icon(onPressed: () {}, style: _outlineStyle(),
-            icon: const Icon(Icons.medical_services, size: 18), label: const Text('崩溃恢复', style: TextStyle(fontSize: 13))),
+          OutlinedButton.icon(onPressed: null, style: _outlineStyle(),
+            icon: const Icon(Icons.medical_services, size: 18), label: const Text('崩溃恢复（暂未开放）', style: TextStyle(fontSize: 13))),
           const SizedBox(width: 12),
-          OutlinedButton.icon(onPressed: () {}, style: _outlineStyle(),
-            icon: const Icon(Icons.restore, size: 18), label: const Text('恢复历史版本', style: TextStyle(fontSize: 13))),
+          OutlinedButton.icon(onPressed: null, style: _outlineStyle(),
+            icon: const Icon(Icons.restore, size: 18), label: const Text('恢复历史版本（暂未开放）', style: TextStyle(fontSize: 13))),
         ]),
       ]),
     ]);
@@ -497,7 +557,6 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget _buildAppearanceTab() {
     final themes = [
       ('浅色', AppColors.background),
-      ('深色', const Color(0xFF1a1c2e)),
       ('护眼', const Color(0xFFf2e6d9)),
       ('跟随系统', AppColors.background),
     ];
@@ -508,15 +567,15 @@ class _SettingsPageState extends State<SettingsPage> {
       const SizedBox(height: 12),
       // Manual row of 4 theme cards — avoids GridView gesture conflicts
       LayoutBuilder(builder: (_, c) {
-        final w = (c.maxWidth - 36) / 4; // 3 gaps of 12px
-        return Row(children: List.generate(4, (i) {
+        final w = (c.maxWidth - 24) / 3; // 2 gaps of 12px
+        return Row(children: List.generate(3, (i) {
           final (label, color) = themes[i];
           final sel = i == _themeIndex;
           return Padding(
-            padding: EdgeInsets.only(right: i < 3 ? 12 : 0),
+            padding: EdgeInsets.only(right: i < 2 ? 12 : 0),
             child: SizedBox(width: w,
               child: GestureDetector(
-                onTap: () => setState(() => _themeIndex = i),
+                onTap: () => _set(() => _themeIndex = i),
                 child: Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(AppRadius.xl),
@@ -536,7 +595,7 @@ class _SettingsPageState extends State<SettingsPage> {
         }));
       }),
       const SizedBox(height: 32),
-      _slider('界面缩放', _zoom, 80, 150, 5, '%', (v) => setState(() => _zoom = v)),
+      _slider('界面缩放', _zoom, 80, 150, 5, '%', (v) => _set(() => _zoom = v)),
       const SizedBox(height: 4),
       Text('调整系统图标、文字和间距的整体大小。', style: TextStyle(fontSize: 12, color: AppColors.onSurfaceVariant.withAlpha(180))),
     ]);
@@ -587,9 +646,9 @@ class _SettingsPageState extends State<SettingsPage> {
       const SizedBox(height: 32),
       // Language + Startup page
       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Expanded(child: _dropdown('软件语言', ['简体中文', '繁體中文', 'English'], _language, (v) => setState(() => _language = v))),
+        Expanded(child: _dropdown('软件语言', ['简体中文'], _language, (v) => _set(() => _language = v))),
         const SizedBox(width: 24),
-        Expanded(child: _dropdown('默认启动页', ['书架', '写作/统筹', '文件', '统计'], _startPage, (v) => setState(() => _startPage = v))),
+        Expanded(child: _dropdown('默认启动页', ['写作', '文件', '素材', '统计'], _startPage, (v) => _set(() => _startPage = v))),
       ]),
       const SizedBox(height: 48),
       // Security lock
@@ -599,11 +658,11 @@ class _SettingsPageState extends State<SettingsPage> {
       const SizedBox(height: 12),
       Row(children: [
         TextButton(
-          onPressed: () {},
-          child: const Text('设置密码', style: TextStyle(fontWeight: FontWeight.w600, decoration: TextDecoration.underline, fontSize: 14)),
+          onPressed: null,
+          child: const Text('设置密码（暂未开放）', style: TextStyle(fontWeight: FontWeight.w600, decoration: TextDecoration.underline, fontSize: 14)),
         ),
         const Spacer(),
-        _toggleSmall(_securityLock, () => setState(() => _securityLock = !_securityLock)),
+        _toggleSmall(_securityLock, () => _set(() => _securityLock = !_securityLock)),
       ]),
       const SizedBox(height: 48),
       // Trash settings
@@ -616,7 +675,7 @@ class _SettingsPageState extends State<SettingsPage> {
             controller: _trashCtrl,
             keyboardType: TextInputType.number, style: const TextStyle(fontSize: 15),
             decoration: const InputDecoration(contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 8), isDense: true),
-            onChanged: (v) => setState(() => _trashDays = int.tryParse(v) ?? _trashDays),
+            onChanged: (v) => _set(() => _trashDays = int.tryParse(v) ?? _trashDays),
           )),
           const SizedBox(width: 8),
           const Text('天', style: TextStyle(fontSize: 15, color: AppColors.onSurfaceVariant)),
@@ -635,7 +694,7 @@ class _SettingsPageState extends State<SettingsPage> {
             controller: _historyCtrl,
             keyboardType: TextInputType.number, style: const TextStyle(fontSize: 15),
             decoration: const InputDecoration(contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 8), isDense: true),
-            onChanged: (v) => setState(() => _historyCount = int.tryParse(v) ?? _historyCount),
+            onChanged: (v) => _set(() => _historyCount = int.tryParse(v) ?? _historyCount),
           )),
           const SizedBox(width: 8),
           const Text('条', style: TextStyle(fontSize: 15, color: AppColors.onSurfaceVariant)),
@@ -645,7 +704,7 @@ class _SettingsPageState extends State<SettingsPage> {
       Text('每篇文档保留的历史编辑版本上限。', style: TextStyle(fontSize: 12, color: AppColors.outline)),
       const SizedBox(height: 48),
       OutlinedButton.icon(
-        onPressed: () {},
+        onPressed: null,
         style: OutlinedButton.styleFrom(
           side: const BorderSide(color: AppColors.outline),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.lg)),

@@ -13,6 +13,7 @@ import 'package:flutter/foundation.dart';
 import '../models/card_model.dart';
 import '../models/editor_models.dart';
 import 'book_index.dart';
+import 'settings_store.dart';
 import 'command_stack.dart';
 import 'demo_seed.dart';
 import 'document_commands.dart';
@@ -28,7 +29,9 @@ class DocumentStore extends ChangeNotifier {
   static final DocumentStore i = DocumentStore._();
 
   /// 停止输入后多久落盘。
-  static const saveDebounce = Duration(milliseconds: 1200);
+  /// 自动保存的防抖延迟，跟随「设置 → 编辑器」里的保存间隔。
+  static Duration get saveDebounce => Duration(
+      milliseconds: SettingsStore.i.value.autoSaveDelayMs.clamp(200, 10000));
 
   EditorBook? _book;
   List<Card> _cards = <Card>[];
@@ -47,7 +50,7 @@ class DocumentStore extends ChangeNotifier {
   final IdGenerator ids = IdGenerator();
 
   /// 文档级撤销/重做栈（覆盖正文文本与卷章结构）。
-  final CommandStack commands = CommandStack();
+  final CommandStack commands = CommandStack(maxDepth: SettingsStore.i.value.undoLimit.clamp(10, 500));
 
   // ── 状态查询 ──
 
@@ -225,6 +228,7 @@ class DocumentStore extends ChangeNotifier {
   void markDirty() {
     _dirty = true;
     _debounce?.cancel();
+    if (!SettingsStore.i.value.autoSave) return; // 关了自动保存就只在切章/退出时落盘
     _debounce = Timer(saveDebounce, () {
       // 防抖保存失败不弹窗打断输入，但会记在 lastError 里
       unawaited(saveNow());

@@ -1,6 +1,14 @@
 import 'package:flutter/material.dart';
 
 /// Design tokens extracted from DESIGN.md and code.html Tailwind config.
+/// 护眼模式：整体压一层暖色（比逐个改颜色可靠，也不会漏掉某个界面）。
+const ColorFilter eyeCareFilter = ColorFilter.matrix(<double>[
+  0.94, 0.03, 0.00, 0, 6,
+  0.02, 0.93, 0.00, 0, 4,
+  0.00, 0.03, 0.82, 0, 0,
+  0, 0, 0, 1, 0,
+]);
+
 /// 全软件统一的字体：系统黑体；没有时按 fallback 顺序找。
 const String appFontFamily = 'SimHei';
 const List<String> appFontFallback = [
@@ -90,7 +98,7 @@ class AppRadius {
   static const double pill = 999.0;
 }
 
-ThemeData buildAppTheme() {
+ThemeData buildAppTheme({String fontFamily = appFontFamily}) {
   final colorScheme = ColorScheme(
     brightness: Brightness.light,
     primary: AppColors.primary,
@@ -121,7 +129,7 @@ ThemeData buildAppTheme() {
   );
 
   // 全软件统一用系统「黑体」；找不到时按顺序回退。
-  const textTheme = TextTheme(
+  const baseTextTheme = TextTheme(
     displayLarge: TextStyle(
       fontFamily: appFontFamily,
       fontFamilyFallback: appFontFallback,
@@ -180,6 +188,12 @@ ThemeData buildAppTheme() {
       height: 24 / 15,
       color: AppColors.onSurface,
     ),
+  );
+
+  // 统一换成用户选的字体（黑体 / 宋体 / 楷体）
+  final textTheme = baseTextTheme.apply(
+    fontFamily: fontFamily,
+    fontFamilyFallback: appFontFallback,
   );
 
   return ThemeData(
