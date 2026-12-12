@@ -56,6 +56,12 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('替换选中（0）'), findsOneWidget);
 
+    // 窄窗口下（替换行按钮多）不能出现溢出
+    await tester.binding.setSurfaceSize(const Size(380, 700));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull, reason: '窄窗口下不应溢出');
+    await tester.binding.setSurfaceSize(null);
+
     // 点空白处收起
     await tester.tapAt(const Offset(600, 560));
     await tester.pumpAndSettle();
