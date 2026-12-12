@@ -1,20 +1,24 @@
-// 搜索下拉浮层：面板悬浮在内容之上，不再把整条顶栏撑高。
+// 搜索下拉浮层：面板悬浮在搜索框下沿，不占布局高度。
 //
-// 之前搜索框和结果都在同一个 Column 里，结果一出来顶栏就变高，
-// 下面的正文跟着跳。这里用 OverlayPortal + LayerLink 把面板挂到 Overlay 上，
-// 位置贴着搜索框下沿，完全不占布局空间。
+// 实现用 OverlayEntry（不是 OverlayPortal）：
+// OverlayPortal 的 show/hide 不能在 build 期间调用，否则会抛
+// "setState during build"，整个界面直接红屏。OverlayEntry 手动插入/移除，
+// 时序完全可控，也能稳定地覆盖在页面内容之上。
 import 'package:flutter/material.dart';
 
 class SearchOverlay extends StatefulWidget {
   /// 搜索框本身。
   final Widget anchor;
 
-  /// 下拉内容；为 null 或 [visible] 为 false 时不显示。
+  /// 下拉内容；[visible] 为 false 时不显示。
   final Widget? panel;
   final bool visible;
 
   /// 面板与搜索框的间距。
   final double offset;
+
+  /// 点面板外面时调用（用来关掉面板）。
+  final VoidCallback? onDismiss;
 
   const SearchOverlay({
     super.key,
@@ -22,6 +26,7 @@ class SearchOverlay extends StatefulWidget {
     required this.panel,
     required this.visible,
     this.offset = 6,
+    this.onDismiss,
   });
 
   @override
@@ -29,56 +34,89 @@ class SearchOverlay extends StatefulWidget {
 }
 
 class _SearchOverlayState extends State<SearchOverlay> {
-  final OverlayPortalController _portal = OverlayPortalController();
-  final LayerLink _link = LayerLink();
-  double _width = 360;
+  final GlobalKey _anchorKey = GlobalKey();
+  OverlayEntry? _entry;
+  bool _insertScheduled = false;
 
   bool get _shouldShow => widget.visible && widget.panel != null;
 
   @override
   void initState() {
     super.initState();
-    if (_shouldShow) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _shouldShow) _portal.show();
-      });
-    }
+    if (_shouldShow) _scheduleSync();
   }
 
   @override
   void didUpdateWidget(covariant SearchOverlay oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_shouldShow && !_portal.isShowing) {
-      _portal.show();
-    } else if (!_shouldShow && _portal.isShowing) {
-      _portal.hide();
+    if (widget.visible != oldWidget.visible ||
+        (widget.panel != null) != (oldWidget.panel != null)) {
+      _scheduleSync();
     }
   }
 
   @override
-  Widget build(BuildContext context) {
-    return OverlayPortal(
-      controller: _portal,
-      overlayChildBuilder: (context) => CompositedTransformFollower(
-        link: _link,
-        showWhenUnlinked: false,
-        targetAnchor: Alignment.bottomLeft,
-        followerAnchor: Alignment.topLeft,
-        offset: Offset(0, widget.offset),
-        child: Align(
-          alignment: Alignment.topLeft,
-          child: SizedBox(width: _width, child: widget.panel!),
+  void dispose() {
+    _removeEntry();
+    super.dispose();
+  }
+
+  /// 统一在帧末同步，避免在 build/layout 期间改 Overlay。
+  void _scheduleSync() {
+    if (_insertScheduled) return;
+    _insertScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _insertScheduled = false;
+      if (!mounted) return;
+      _shouldShow ? _show() : _removeEntry();
+    });
+  }
+
+  void _show() {
+    if (_entry != null) {
+      // 已经在显示，刷新位置和内容
+      _entry!.markNeedsBuild();
+      return;
+    }
+    final box = _anchorKey.currentContext?.findRenderObject() as RenderBox?;
+    final overlay = Overlay.maybeOf(context, rootOverlay: true);
+    if (box == null || !box.hasSize || overlay == null) return;
+
+    final origin = box.localToGlobal(Offset.zero, ancestor: overlay.context.findRenderObject());
+    final width = box.size.width;
+    final top = origin.dy + box.size.height + widget.offset;
+
+    _entry = OverlayEntry(
+      builder: (_) => Stack(children: [
+        // 不加全屏遮挡层：收起面板交给各界面自己的 TapRegion / 焦点逻辑，
+        // 否则点顶栏上的「替换」按钮会被当成"点外面"而收起面板。
+        Positioned(
+          left: origin.dx,
+          top: top,
+          width: width,
+          child: Material(
+            type: MaterialType.transparency,
+            child: widget.panel!,
+          ),
         ),
-      ),
-      child: CompositedTransformTarget(
-        link: _link,
-        child: LayoutBuilder(builder: (context, constraints) {
-          if (constraints.maxWidth.isFinite && constraints.maxWidth > 0) {
-            _width = constraints.maxWidth;
-          }
-          return widget.anchor;
-        }),
-      ),
+      ]),
     );
+    overlay.insert(_entry!);
+  }
+
+  void _removeEntry() {
+    _entry?.remove();
+    _entry = null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // 面板内容变了（比如搜索结果更新）要重画浮层
+    if (_entry != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _entry != null) _entry!.markNeedsBuild();
+      });
+    }
+    return KeyedSubtree(key: _anchorKey, child: widget.anchor);
   }
 }

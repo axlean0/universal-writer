@@ -102,7 +102,9 @@ class EditorTopBarState extends State<EditorTopBar> {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return TapRegion(
+      onTapOutside: (_) => _close(),
+      child: Container(
       decoration: BoxDecoration(color: AppColors.background.withAlpha(204),
         border: const Border(bottom: BorderSide(color: AppColors.outlineVariant, width: 0.5))),
       child: SafeArea(bottom: false, child: Padding(
@@ -134,14 +136,13 @@ class EditorTopBarState extends State<EditorTopBar> {
           _iconBtn(Icons.more_vert, '更多', null),
         ]),
       )),
+      ),
     );
   }
 
   Widget _buildSearch() {
     final hits = widget.searchHits;
-    return TapRegion(
-      onTapOutside: (_) => _close(),
-      child: Shortcuts(
+    return Shortcuts(
         shortcuts: const {SingleActivator(LogicalKeyboardKey.escape): DismissIntent()},
         child: Actions(actions: {DismissIntent: CallbackAction<DismissIntent>(onInvoke: (_) => _close())},
           child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -172,7 +173,6 @@ class EditorTopBarState extends State<EditorTopBar> {
             ),
           ]),
         ),
-      ),
     );
   }
 
