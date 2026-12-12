@@ -73,6 +73,16 @@ class EditorController extends ChangeNotifier {
 
   EditorBook get book => EditorRepository.i.current;
 
+  /// 按 ID 找章节（搜索跳转、替换用）。
+  Chapter? chapterById(String id) {
+    for (final v in book.volumes) {
+      for (final c in v.chapters) {
+        if (c.id == id) return c;
+      }
+    }
+    return null;
+  }
+
   Chapter? get activeChapter {
     final id = activeChapterId;
     if (id == null) return null;

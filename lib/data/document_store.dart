@@ -328,6 +328,23 @@ class DocumentStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 外部改动（如批量替换）之后登记一笔，保证能撤销、能落盘。
+  /// 调用方已经改好 [chapter].body，这里只记录如何反做。
+  void recordChapterBodyEdit(Chapter chapter, {String? previousBody}) {
+    final before = previousBody;
+    if (before != null && before != chapter.body) {
+      commands.push(TextEditCommand(
+        chapterId: chapter.id,
+        beforeTitle: chapter.title,
+        afterTitle: chapter.title,
+        beforeBody: before,
+        afterBody: chapter.body,
+      ));
+    }
+    markDirty();
+    notifyListeners();
+  }
+
   /// 撤销一步。返回是否有东西被撤销。
   bool undo() {
     final book = _book;

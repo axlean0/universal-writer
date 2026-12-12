@@ -1,39 +1,78 @@
+// 编辑器顶栏：搜索（三级范围 + 命中片段高亮）、查找替换、回收站/历史入口。
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../../models/editor_models.dart';
+
+import '../../data/text_search.dart';
 import '../../theme/app_theme.dart';
 
 class EditorTopBar extends StatefulWidget {
   final TextEditingController searchCtrl;
-  final List<Chapter> searchResults;
+  final TextEditingController replaceCtrl;
+  final List<SearchHit> searchHits;
+  final int searchTruncated;
+  final SearchScope searchScope;
+  final String? currentChapterTitle;
+
   final ValueChanged<String> onSearch;
-  final ValueChanged<Chapter> onJumpTo;
+  final ValueChanged<SearchScope> onScopeChanged;
+  final ValueChanged<SearchHit> onJumpToHit;
+  final ValueChanged<SearchHit> onReplaceHit;
+  final VoidCallback onReplaceAllInChapter;
   final VoidCallback? onToggleCollapse;
+  final VoidCallback? onOpenTrash;
+  final VoidCallback? onOpenHistory;
 
   const EditorTopBar({
     super.key,
     required this.searchCtrl,
-    required this.searchResults,
+    required this.replaceCtrl,
+    required this.searchHits,
+    required this.searchTruncated,
+    required this.searchScope,
     required this.onSearch,
-    required this.onJumpTo,
+    required this.onScopeChanged,
+    required this.onJumpToHit,
+    required this.onReplaceHit,
+    required this.onReplaceAllInChapter,
+    this.currentChapterTitle,
     this.onToggleCollapse,
+    this.onOpenTrash,
+    this.onOpenHistory,
   });
 
   @override
-  State<EditorTopBar> createState() => _EditorTopBarState();
+  EditorTopBarState createState() => EditorTopBarState();
 }
 
-class _EditorTopBarState extends State<EditorTopBar> {
-  final _findCtrl = TextEditingController();
-  final _replaceCtrl = TextEditingController();
-  final _focus = FocusNode();
+class EditorTopBarState extends State<EditorTopBar> {
+  final FocusNode _focus = FocusNode();
   bool _panelOpen = false;
   bool _findReplaceMode = false;
 
-  void _close() { setState(() => _panelOpen = false); _focus.unfocus(); }
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(() {
+      if (_focus.hasFocus && mounted) setState(() => _panelOpen = true);
+    });
+  }
 
   @override
-  void dispose() { _findCtrl.dispose(); _replaceCtrl.dispose(); _focus.dispose(); super.dispose(); }
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  /// Ctrl+F：直接聚焦搜索框并展开面板。
+  void focusSearch() {
+    _focus.requestFocus();
+    setState(() => _panelOpen = true);
+  }
+
+  void _close() {
+    _focus.unfocus();
+    setState(() => _panelOpen = false);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -50,7 +89,6 @@ class _EditorTopBarState extends State<EditorTopBar> {
                     child: Icon(Icons.expand_less, size: 18, color: AppColors.onSurfaceVariant)))),
           Expanded(child: _buildSearch()),
           const SizedBox(width: AppSpacing.stackMd),
-          // Segmented control: 查找 | 替换
           Container(
             padding: const EdgeInsets.all(3),
             decoration: BoxDecoration(
@@ -63,18 +101,18 @@ class _EditorTopBarState extends State<EditorTopBar> {
             ]),
           ),
           const SizedBox(width: AppSpacing.stackMd),
-          _iconBtn(Icons.delete_outline, '回收站'),
+          _iconBtn(Icons.delete_outline, '回收站', widget.onOpenTrash),
           const SizedBox(width: 4),
-          _iconBtn(Icons.history, '历史'),
+          _iconBtn(Icons.history, '历史', widget.onOpenHistory),
           const SizedBox(width: 4),
-          _iconBtn(Icons.more_vert, '更多'),
+          _iconBtn(Icons.more_vert, '更多', null),
         ]),
       )),
     );
   }
 
   Widget _buildSearch() {
-    final hasResults = widget.searchResults.isNotEmpty;
+    final hits = widget.searchHits;
     return TapRegion(
       onTapOutside: (_) => _close(),
       child: Shortcuts(
@@ -95,80 +133,202 @@ class _EditorTopBarState extends State<EditorTopBar> {
                   onChanged: widget.onSearch,
                   style: const TextStyle(fontSize: 15, color: AppColors.onSurface),
                   decoration: const InputDecoration(
-                    hintText: '查找跳转', hintStyle: TextStyle(fontSize: 15, color: AppColors.outline),
+                    hintText: '查找并定位（Ctrl+F）', hintStyle: TextStyle(fontSize: 15, color: AppColors.outline),
                     border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none,
                     filled: false, isDense: true, contentPadding: EdgeInsets.symmetric(vertical: 8),
                   ),
                 )),
               ]),
             )),
-            // Search results
-            if (_panelOpen && hasResults)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Container(
-                  constraints: const BoxConstraints(maxWidth: 672),
-                  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(AppRadius.xl),
-                    border: Border.all(color: AppColors.outlineVariant),
-                    boxShadow: [BoxShadow(color: Colors.black.withAlpha(12), blurRadius: 40, offset: const Offset(0, 10))]),
-                  child: Column(mainAxisSize: MainAxisSize.min,
-                    children: widget.searchResults.map((c) => InkWell(
-                      onTap: () { _close(); widget.onJumpTo(c); },
-                      child: Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                        child: Row(children: [
-                          const Icon(Icons.article, size: 18, color: AppColors.primary),
-                          const SizedBox(width: 12),
-                          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            Text(c.title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.primary)),
-                            if (c.body.isNotEmpty)
-                              Text(c.body.substring(0, c.body.length > 50 ? 50 : c.body.length),
-                                style: const TextStyle(fontSize: 12, color: AppColors.outline)),
-                          ])),
-                          const Icon(Icons.near_me, size: 16, color: AppColors.secondary),
-                        ])),
-                    )).toList()),
-                ),
-              ),
-            // Replace sub-bar
-            if (_panelOpen && _findReplaceMode)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Container(
-                  constraints: const BoxConstraints(maxWidth: 672),
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(AppRadius.xl),
-                    border: Border.all(color: AppColors.outlineVariant),
-                    boxShadow: [BoxShadow(color: Colors.black.withAlpha(12), blurRadius: 40, offset: const Offset(0, 10))]),
-                  child: Column(children: [
-                    Row(children: [
-                      const SizedBox(width: 60, child: Text('替换为', style: TextStyle(fontSize: 13, color: AppColors.outline))),
-                      Expanded(child: TextField(
-                        controller: _replaceCtrl, style: const TextStyle(fontSize: 15),
-                        decoration: const InputDecoration(hintText: '替换文本', border: InputBorder.none, isDense: true,
-                          contentPadding: EdgeInsets.symmetric(vertical: 4, horizontal: 8)),
-                      )),
-                    ]),
-                    const SizedBox(height: 12),
-                    Row(children: [
-                      _chip('替换', AppColors.primary, AppColors.onPrimary),
-                      const SizedBox(width: 8),
-                      _chip('全部替换', AppColors.primary, AppColors.onPrimary),
-                      const SizedBox(width: 8),
-                      _chip('上一个', AppColors.surfaceContainerLow, AppColors.onSurfaceVariant),
-                      const SizedBox(width: 8),
-                      _chip('下一个', AppColors.surfaceContainerLow, AppColors.onSurfaceVariant),
-                    ]),
-                  ]),
-                ),
-              ),
+            if (_panelOpen) _buildPanel(hits),
           ]),
         ),
       ),
     );
   }
 
-  Widget _iconBtn(IconData icon, String t) =>
-      IconButton(onPressed: () {}, icon: Icon(icon, size: 22), splashRadius: 20, color: AppColors.onSurfaceVariant, tooltip: t);
+  Widget _buildPanel(List<SearchHit> hits) {
+    final hasQuery = widget.searchCtrl.text.isNotEmpty;
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 672, maxHeight: 520),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(AppRadius.xl),
+          border: Border.all(color: AppColors.outlineVariant),
+          boxShadow: [BoxShadow(color: Colors.black.withAlpha(12), blurRadius: 40, offset: const Offset(0, 10))]),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          // 搜索范围
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+            child: Row(children: [
+              const Text('范围', style: TextStyle(fontSize: 12, color: AppColors.outline)),
+              const SizedBox(width: 8),
+              _scopeChip('整部作品', SearchScope.work),
+              const SizedBox(width: 6),
+              _scopeChip('当前卷', SearchScope.volume),
+              const SizedBox(width: 6),
+              _scopeChip('当前章', SearchScope.chapter),
+              const Spacer(),
+              if (hasQuery)
+                Text(
+                  widget.searchTruncated > 0
+                      ? '${hits.length} 条（另有 ${widget.searchTruncated} 条未显示）'
+                      : '${hits.length} 条',
+                  style: const TextStyle(fontSize: 12, color: AppColors.outline),
+                ),
+            ]),
+          ),
+          const Divider(height: 1, color: AppColors.outlineVariant),
+          Flexible(
+            child: !hasQuery
+                ? const Padding(
+                    padding: EdgeInsets.all(16),
+                    child: Text('输入关键词，会列出命中的段落并高亮',
+                        style: TextStyle(fontSize: 13, color: AppColors.outline)),
+                  )
+                : hits.isEmpty
+                    ? const Padding(
+                        padding: EdgeInsets.all(16),
+                        child: Text('没有找到', style: TextStyle(fontSize: 13, color: AppColors.outline)),
+                      )
+                    : ListView.separated(
+                        shrinkWrap: true,
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        itemCount: hits.length,
+                        separatorBuilder: (_, _) => const Divider(height: 1, color: AppColors.outlineVariant),
+                        itemBuilder: (_, i) => _hitRow(hits[i]),
+                      ),
+          ),
+          if (_findReplaceMode) _buildReplaceBar(),
+        ]),
+      ),
+    );
+  }
+
+  Widget _hitRow(SearchHit hit) {
+    return InkWell(
+      onTap: () { _close(); widget.onJumpToHit(hit); },
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            const Icon(Icons.article_outlined, size: 14, color: AppColors.primary),
+            const SizedBox(width: 6),
+            Text(hit.isTitleMatch ? '标题命中' : hit.chapterTitle,
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.primary)),
+            const SizedBox(width: 8),
+            Text(hit.volumeTitle, style: const TextStyle(fontSize: 11, color: AppColors.outline)),
+          ]),
+          const SizedBox(height: 4),
+          _highlighted(hit.snippet, hit.snippetMatchStart, widget.searchCtrl.text.length),
+        ]),
+      ),
+    );
+  }
+
+  /// 片段里把关键词标出来。
+  Widget _highlighted(String text, int start, int length) {
+    const base = TextStyle(fontSize: 13, height: 1.5, color: AppColors.onSurfaceVariant);
+    if (start < 0 || length <= 0 || start + length > text.length) {
+      return Text(text, style: base, maxLines: 2, overflow: TextOverflow.ellipsis);
+    }
+    return Text.rich(
+      TextSpan(children: [
+        if (start > 0) TextSpan(text: text.substring(0, start)),
+        TextSpan(
+          text: text.substring(start, start + length),
+          style: const TextStyle(
+            fontWeight: FontWeight.w700,
+            color: AppColors.primary,
+            backgroundColor: Color(0x332F6FED),
+          ),
+        ),
+        if (start + length < text.length) TextSpan(text: text.substring(start + length)),
+      ]),
+      style: base,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+    );
+  }
+
+  Widget _buildReplaceBar() {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+      decoration: const BoxDecoration(
+        border: Border(top: BorderSide(color: AppColors.outlineVariant)),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const SizedBox(width: 44, child: Text('替换为', style: TextStyle(fontSize: 12, color: AppColors.outline))),
+          Expanded(child: TextField(
+            controller: widget.replaceCtrl,
+            style: const TextStyle(fontSize: 14),
+            decoration: const InputDecoration(
+              hintText: '替换成的文字',
+              hintStyle: TextStyle(fontSize: 14, color: AppColors.outline),
+              isDense: true, filled: false,
+              contentPadding: EdgeInsets.symmetric(vertical: 6),
+              border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none,
+            ),
+          )),
+        ]),
+        const SizedBox(height: 8),
+        Row(children: [
+          _actionChip('替换本条', true, null),
+          const SizedBox(width: 8),
+          _actionChip('当前章全部替换', true, widget.onReplaceAllInChapter),
+          const SizedBox(width: 8),
+          Text(
+            widget.currentChapterTitle == null
+                ? '先在左侧选中一章'
+                : '只作用于「${widget.currentChapterTitle}」',
+            style: const TextStyle(fontSize: 11, color: AppColors.outline),
+          ),
+        ]),
+      ]),
+    );
+  }
+
+  Widget _scopeChip(String label, SearchScope scope) {
+    final active = widget.searchScope == scope;
+    return GestureDetector(
+      onTap: () => widget.onScopeChanged(scope),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: active ? AppColors.primary : AppColors.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Text(label,
+            style: TextStyle(fontSize: 12,
+                color: active ? Colors.white : AppColors.onSurfaceVariant)),
+      ),
+    );
+  }
+
+  Widget _actionChip(String label, bool primary, VoidCallback? onTap) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: onTap == null
+              ? AppColors.surfaceContainerLow
+              : (primary ? AppColors.primary : AppColors.surfaceContainerLow),
+          borderRadius: BorderRadius.circular(AppRadius.pill),
+        ),
+        child: Text(label,
+            style: TextStyle(fontSize: 12,
+                color: onTap == null
+                    ? AppColors.outline
+                    : (primary ? Colors.white : AppColors.onSurfaceVariant))),
+      ),
+    );
+  }
+
+  Widget _iconBtn(IconData icon, String tooltip, VoidCallback? onTap) =>
+      IconButton(onPressed: onTap, icon: Icon(icon, size: 22), splashRadius: 20,
+          color: AppColors.onSurfaceVariant, tooltip: tooltip);
 
   Widget _modeChip(String label, bool active) => GestureDetector(
     onTap: () => setState(() => _findReplaceMode = (label == '替换')),
@@ -177,17 +337,14 @@ class _EditorTopBarState extends State<EditorTopBar> {
       decoration: BoxDecoration(
         color: active ? Colors.white : Colors.transparent,
         borderRadius: BorderRadius.circular(999),
-        boxShadow: active ? [BoxShadow(color: Colors.black.withAlpha(8), blurRadius: 2)] : null,
+        boxShadow: active
+            ? [BoxShadow(color: Colors.black.withAlpha(10), blurRadius: 4, offset: const Offset(0, 1))]
+            : null,
       ),
-      child: Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600,
-          color: active ? AppColors.primary : AppColors.onSurfaceVariant)),
+      child: Text(label,
+          style: TextStyle(fontSize: 13,
+              fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+              color: active ? AppColors.onSurface : AppColors.onSurfaceVariant)),
     ),
-  );
-
-  Widget _chip(String label, Color bg, Color fg) => GestureDetector(
-    onTap: () {},
-    child: Container(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(999)),
-      child: Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: fg))),
   );
 }

@@ -57,6 +57,16 @@ class BodyOutlinePageState extends State<BodyOutlinePage> {
 
   int get wordCount => countWords(_bodyCtrl.text);
 
+  /// 把光标定位到正文某个位置（搜索结果跳转用）。
+  void selectRange(int start, int length) {
+    if (start < 0) return;
+    final end = (start + length).clamp(0, _bodyCtrl.text.length);
+    _bodyCtrl.selection = TextSelection(
+      baseOffset: start.clamp(0, end),
+      extentOffset: end,
+    );
+  }
+
   @override
   void initState() {
     super.initState();

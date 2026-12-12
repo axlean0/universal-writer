@@ -22,7 +22,7 @@ abstract class DocumentCommand {
 }
 
 class CommandStack {
-  CommandStack({int? maxDepth}) : _maxDepth = maxDepth;
+  CommandStack({int? maxDepth}) : _maxDepth = maxDepth; // ignore: prefer_initializing_formals
 
   final int? _maxDepth;
 

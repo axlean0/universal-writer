@@ -7,6 +7,7 @@ import '../../models/card_model.dart';
 import '../../models/editor_models.dart';
 import '../../data/card_repository.dart';
 import '../../data/document_commands.dart';
+import '../../data/text_search.dart';
 import '../../data/document_store.dart';
 import '../../data/stats_store.dart';
 import '../../data/editor_repository.dart';
@@ -40,8 +41,12 @@ class EditorShell extends StatefulWidget {
 class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
   final EditorController _c = EditorController();
   final GlobalKey<BodyOutlinePageState> _editorKey = GlobalKey();
+  final GlobalKey<EditorTopBarState> _topBarKey = GlobalKey();
   final _searchCtrl = TextEditingController();
-  List<Chapter> _searchResults = [];
+  final _replaceCtrl = TextEditingController();
+  List<SearchHit> _searchHits = [];
+  int _searchTruncated = 0;
+  SearchScope _searchScope = SearchScope.work;
 
   /// 卡片筛选条件：正文-卡片的「筛选」与剧作-卡片的「卡片统计」共用一份。
   CardFilter _cardFilter = CardFilter.all;
@@ -200,25 +205,82 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
   // ── 搜索 ──
 
   void _search(String q) {
-    if (q.isEmpty) {
-      setState(() => _searchResults = []);
-      return;
-    }
-    final results = <Chapter>[];
-    for (final v in _c.book.volumes) {
-      for (final c in v.chapters) {
-        if (c.title.contains(q) || c.body.contains(q)) results.add(c);
-      }
-    }
-    setState(() => _searchResults = results.take(6).toList());
+    final result = searchBook(
+      _c.book,
+      SearchQuery(
+        text: q,
+        scope: _searchScope,
+        volumeId: _c.activeVolumeId,
+        chapterId: _c.activeChapterId,
+      ),
+    );
+    setState(() {
+      _searchHits = result.hits;
+      _searchTruncated = result.truncated;
+    });
   }
 
-  void _jumpToChapter(Chapter c) {
-    _c.selectChapter(c.id);
-    setState(() {
-      _searchResults = [];
-      _searchCtrl.clear();
+  void _setScope(SearchScope scope) {
+    setState(() => _searchScope = scope);
+    _search(_searchCtrl.text);
+  }
+
+  /// 点结果：跳到那一章，并把光标定位到命中的词。
+  void _jumpToHit(SearchHit hit) {
+    _editorKey.currentState?.commitPending();
+    unawaited(DocumentStore.i.saveNow());
+    _c.selectChapter(hit.chapterId);
+    if (hit.isTitleMatch) return;
+    // 等这一章被渲染出来再定位
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _editorKey.currentState?.selectRange(hit.bodyStart, hit.matchLength);
     });
+  }
+
+  /// 替换单条。
+  void _replaceHit(SearchHit hit) {
+    if (hit.isTitleMatch) return;
+    final chapter = _c.chapterById(hit.chapterId);
+    if (chapter == null) return;
+    final before = chapter.body;
+    final done = replaceOne(chapter, hit.bodyStart, _searchCtrl.text, _replaceCtrl.text);
+    if (!done) {
+      _toast('这一处已经变了，重新搜索一下');
+      return;
+    }
+    _commitEdit(chapter, previousBody: before);
+    _search(_searchCtrl.text);
+  }
+
+  /// 当前章全部替换。
+  void _replaceAllInChapter() {
+    final chapter = _c.chapterById(_c.activeChapterId ?? '');
+    if (chapter == null) {
+      _toast('先在左侧选中一章');
+      return;
+    }
+    final before = chapter.body;
+    final count =
+        replaceAllInChapter(chapter, _searchCtrl.text, _replaceCtrl.text);
+    if (count == 0) {
+      _toast('当前章没有可替换的内容');
+      return;
+    }
+    _commitEdit(chapter, previousBody: before);
+    _search(_searchCtrl.text);
+    _toast('已替换 $count 处');
+  }
+
+  /// 替换后：刷新编辑器内容、进撤销栈、落盘。
+  void _commitEdit(Chapter chapter, {String? previousBody}) {
+    _editorKey.currentState?.reloadFromModel();
+    DocumentStore.i.recordChapterBodyEdit(chapter, previousBody: previousBody);
+    unawaited(DocumentStore.i.saveNow());
+    setState(() {});
+  }
+
+  void _toast(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
 
   // ── 选中 ──
@@ -316,6 +378,8 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
         const SingleActivator(LogicalKeyboardKey.keyS, control: true): _saveNow,
         const SingleActivator(LogicalKeyboardKey.keyZ, control: true): () => _undo(),
         const SingleActivator(LogicalKeyboardKey.keyY, control: true): () => _redo(),
+        const SingleActivator(LogicalKeyboardKey.keyF, control: true): () =>
+            _topBarKey.currentState?.focusSearch(),
       },
       child: Focus(autofocus: true, child: _buildScaffold()),
     );
@@ -356,10 +420,18 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
             child: Column(children: [
               if (_c.topVisible)
                 EditorTopBar(
+                  key: _topBarKey,
                   searchCtrl: _searchCtrl,
-                  searchResults: _searchResults,
+                  replaceCtrl: _replaceCtrl,
+                  searchHits: _searchHits,
+                  searchTruncated: _searchTruncated,
+                  searchScope: _searchScope,
+                  currentChapterTitle: _c.activeChapter?.title,
                   onSearch: _search,
-                  onJumpTo: _jumpToChapter,
+                  onScopeChanged: _setScope,
+                  onJumpToHit: _jumpToHit,
+                  onReplaceHit: _replaceHit,
+                  onReplaceAllInChapter: _replaceAllInChapter,
                   onToggleCollapse: _c.toggleTop,
                 ),
               if (!_c.topVisible)
