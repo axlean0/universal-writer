@@ -170,7 +170,7 @@ class BodyOutlinePageState extends State<BodyOutlinePage> {
     return Container(
       color: AppColors.background,
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(32, 0, 32, 32),
+        padding: const EdgeInsets.fromLTRB(32, 12, 32, 32),
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: settings.pageWidth),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

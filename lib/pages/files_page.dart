@@ -98,7 +98,7 @@ class _FilesPageState extends State<FilesPage> {
           if (i > 0)
             const Padding(
               padding: EdgeInsets.symmetric(horizontal: 8),
-              child: Text('/', style: TextStyle(fontSize: 24, color: AppColors.outline)),
+              child: Text('/', style: TextStyle(fontSize: 16, color: AppColors.outline)),
             ),
           InkWell(
             onTap: i == crumbs.length - 1 ? null : () => _goto(crumbs[i].path),

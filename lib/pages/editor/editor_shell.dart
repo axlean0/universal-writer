@@ -56,6 +56,11 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
   /// 是否处于全屏（右侧栏图标跟着变）
   bool _isFullscreen = false;
 
+  /// 悬停检测：左 / 右 / 顶部隐藏条（24px 宽，约一个字）的鼠标是否在条内
+  bool _leftEdgeHover = false;
+  bool _rightEdgeHover = false;
+  bool _topEdgeHover = false;
+
   /// 卷/章范围下拉选中的目标（null = 当前）
   String? _scopeVolumeId;
   String? _scopeChapterId;
@@ -591,10 +596,13 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
                   onToggleCollapse: _c.toggleTop,
                 ),
               if (!_c.topVisible)
-                _collapseToggle(Icons.expand_more, _c.toggleTop),
+                const SizedBox(height: 0), // 顶部收起后的展开按钮改为悬停显示（见 Stack 层）
 
               Expanded(
-                child: Row(children: [
+                child: Row(
+                  // 从顶部开始排：正文短时标题也不会被垂直居中到中间，而是贴顶
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
                   Expanded(child: _buildCenterEditor()),
                   if (_c.rightVisible)
                     SizedBox(
@@ -635,26 +643,60 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
             ]),
           ),
         ]),
-        // ── Collapse/expand buttons (top layer — renders above Row) ──
+        // ── 面板收起/展开按钮（最上层）──
+        // 面板展开时：收起按钮一直显示（顶栏里的那个不变）
         if (_c.leftVisible)
           Positioned(
             left: AppSpacing.sidebarWidth - 12, top: 0, bottom: 0,
             child: Center(child: _edgeBtn(Icons.chevron_left, _c.toggleLeft)),
-          ),
-        if (!_c.leftVisible)
-          Positioned(
-            left: -4, top: 0, bottom: 0,
-            child: Center(child: _edgeBtn(Icons.chevron_right, _c.toggleLeft)),
           ),
         if (_c.rightVisible)
           Positioned(
             right: AppSpacing.sidebarWidth - 12, top: 0, bottom: 0,
             child: Center(child: _edgeBtn(Icons.chevron_right, _c.toggleRight)),
           ),
+        // 面板收起后：只有鼠标移到边缘 24px 的条里才出现展开按钮
+        if (!_c.leftVisible)
+          Positioned(
+            left: 0, top: 0, bottom: 0, width: 24,
+            child: MouseRegion(
+              opaque: true,
+              onEnter: (_) => setState(() => _leftEdgeHover = true),
+              onExit: (_) => setState(() => _leftEdgeHover = false),
+              child: Center(
+                child: _leftEdgeHover
+                    ? _edgeBtn(Icons.chevron_right, _c.toggleLeft)
+                    : const SizedBox(width: 24, height: 24),
+              ),
+            ),
+          ),
         if (!_c.rightVisible)
           Positioned(
-            right: -4, top: 0, bottom: 0,
-            child: Center(child: _edgeBtn(Icons.chevron_left, _c.toggleRight)),
+            right: 0, top: 0, bottom: 0, width: 24,
+            child: MouseRegion(
+              opaque: true,
+              onEnter: (_) => setState(() => _rightEdgeHover = true),
+              onExit: (_) => setState(() => _rightEdgeHover = false),
+              child: Center(
+                child: _rightEdgeHover
+                    ? _edgeBtn(Icons.chevron_left, _c.toggleRight)
+                    : const SizedBox(width: 24, height: 24),
+              ),
+            ),
+          ),
+        if (!_c.topVisible)
+          Positioned(
+            top: 0, left: 0, right: 0, height: 24,
+            child: MouseRegion(
+              opaque: true,
+              onEnter: (_) => setState(() => _topEdgeHover = true),
+              onExit: (_) => setState(() => _topEdgeHover = false),
+              child: Center(
+                child: _topEdgeHover
+                    ? _edgeBtn(Icons.expand_more, _c.toggleTop)
+                    : const SizedBox(width: 24, height: 24),
+              ),
+            ),
           ),
       ]),
     );
@@ -670,27 +712,24 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
     );
   }
 
-  Widget _collapseToggle(IconData icon, VoidCallback onTap) => InkWell(
-    onTap: onTap,
-    child: Container(
-      color: AppColors.surfaceContainerLow,
-      padding: const EdgeInsets.symmetric(vertical: 5),
-      child: Center(child: Icon(icon, size: 18, color: AppColors.onSurfaceVariant)),
-    ),
-  );
-
-  Widget _edgeBtn(IconData icon, VoidCallback onTap) => InkWell(
-    onTap: onTap,
-    borderRadius: BorderRadius.circular(999),
-    child: Container(
-      width: 24, height: 24,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: AppColors.surface,
-        border: Border.all(color: AppColors.outlineVariant),
-        boxShadow: [BoxShadow(color: Colors.black.withAlpha(10), blurRadius: 2)],
+  Widget _edgeBtn(IconData icon, VoidCallback onTap) => MouseRegion(
+    cursor: SystemMouseCursors.click,
+    child: Material(
+      color: Colors.white.withAlpha(240),
+      shape: CircleBorder(
+        side: BorderSide(color: AppColors.outlineVariant.withAlpha(170)),
       ),
-      child: Icon(icon, size: 14, color: AppColors.onSurfaceVariant),
+      elevation: 2,
+      shadowColor: Colors.black26,
+      child: InkWell(
+        onTap: onTap,
+        customBorder: const CircleBorder(),
+        child: SizedBox(
+          width: 26,
+          height: 26,
+          child: Icon(icon, size: 16, color: AppColors.onSurfaceVariant),
+        ),
+      ),
     ),
   );
 }
