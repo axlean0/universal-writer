@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter/material.dart' hide MaterialType;
 import 'package:flutter/gestures.dart';
 import '../theme/app_theme.dart';
@@ -48,10 +49,11 @@ class _MaterialGridCardState extends State<MaterialGridCard> {
                 child: AnimatedScale(
                   scale: _hovered ? 1.05 : 1.0,
                   duration: const Duration(milliseconds: 300),
-                  child: Icon(
-                    _iconForType(widget.item.type),
+                  child: _materialThumb(
+                    widget.item,
                     size: 180,
                     color: _hovered ? AppColors.secondary : AppColors.primary,
+                    fillWidth: true,
                   ),
                 ),
               ),
@@ -89,6 +91,32 @@ class _MaterialGridCardState extends State<MaterialGridCard> {
       ) : null,
     );
   }
+}
+
+/// 素材缩略图：图片类型显示真实图片，其他保持图标；读不了就退回图标。
+Widget _materialThumb(
+  MaterialItem item, {
+  required double size,
+  required Color color,
+  bool fillWidth = false,
+}) {
+  Widget fallback() => Icon(_iconForType(item.type), size: size, color: color);
+  if (item.type != MaterialType.image) return fallback();
+  final file = File(item.id);
+  if (!file.existsSync()) return fallback();
+  final image = Image.file(
+    file,
+    width: fillWidth ? double.infinity : size,
+    height: size,
+    fit: BoxFit.cover,
+    cacheWidth: (size * 2).round(),
+    errorBuilder: (_, _, _) => fallback(),
+  );
+  if (fillWidth) return image;
+  return ClipRRect(
+    borderRadius: BorderRadius.circular(AppRadius.md),
+    child: image,
+  );
 }
 
 IconData _iconForType(MaterialType t) {
@@ -135,7 +163,7 @@ class MaterialListRow extends StatelessWidget {
             border: Border.all(color: AppColors.outlineVariant),
           ),
           child: Row(children: [
-            Icon(_iconForType(item.type), size: 32, color: AppColors.primary),
+            _materialThumb(item, size: 40, color: AppColors.primary),
             const SizedBox(width: 16),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
