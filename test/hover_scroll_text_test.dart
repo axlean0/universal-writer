@@ -25,6 +25,8 @@ void main() {
     final state = tester.state<ScrollableState>(scrollable);
     final max = state.position.maxScrollExtent;
     expect(max, greaterThan(0), reason: '文字应该超出可用宽度');
+    // 超出时两端有淡入淡出遮罩
+    expect(find.byType(ShaderMask), findsOneWidget);
 
     final center = tester.getCenter(find.byType(HoverScrollText));
     final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
@@ -35,7 +37,7 @@ void main() {
     await gesture.moveTo(center + const Offset(1, 0));
     await tester.pump();
 
-    // 滚到底需要一段时间，直接 pump 到动画结束
+    // 匀速：每秒约 2 个字（字号 14 → 28px/s），这里直接等动画结束
     await tester.pumpAndSettle();
     expect(state.position.pixels, closeTo(max, 0.5));
 
@@ -45,4 +47,20 @@ void main() {
     expect(state.position.pixels, closeTo(0, 0.5));
     expect(tester.takeException(), isNull);
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+  testWidgets('文字放得下时：不套渐变遮罩', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Center(
+          child: SizedBox(
+            width: 300,
+            child: HoverScrollText('短标题', style: const TextStyle(fontSize: 14)),
+          ),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.byType(ShaderMask), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 }

@@ -456,7 +456,7 @@ class _BookshelfPageState extends State<BookshelfPage> {
                   Text(lastBook.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: AppColors.onSurfaceVariant),
+                    style: const TextStyle(fontSize: 12, color: AppColors.onSurfaceVariant),
                   ),
                   const SizedBox(height: 2),
                   Text(formatEditedTime(lastBook.lastEditedAt),
