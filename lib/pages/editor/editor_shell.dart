@@ -352,7 +352,12 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
   /// 原生全屏（去边框铺满）；不支持时给个提示，不假装成功。
   Future<void> _toggleFullscreen() async {
     final fullscreen = await ImportBridge.toggleFullscreen();
-    if (fullscreen == null && mounted) _toast('当前环境不支持全屏');
+    if (fullscreen == null) {
+      if (mounted) _toast('当前环境不支持全屏');
+      return;
+    }
+    // 记住状态：右侧栏按钮要显示成「全屏」还是「退出全屏」
+    if (mounted) setState(() => _isFullscreen = fullscreen);
   }
 
   /// 专注模式：收起三区；再点一次恢复。

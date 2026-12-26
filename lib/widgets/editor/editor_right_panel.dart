@@ -415,23 +415,6 @@ class _EditorRightPanelState extends State<EditorRightPanel> {
               ? const SizedBox.shrink()
               : Column(mainAxisSize: MainAxisSize.min, children: [
           const SizedBox(height: 8),
-          // 字数统计：按作者要求先只保留「本章字数」
-          Container(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-            decoration: const BoxDecoration(
-              border: Border(top: BorderSide(color: AppColors.outlineVariant, width: 0.3)),
-            ),
-            child: Row(children: [
-              const Icon(Icons.text_fields, size: 16, color: AppColors.outline),
-              const SizedBox(width: 8),
-              const Text('本章字数',
-                  style: TextStyle(fontSize: 13, color: AppColors.onSurfaceVariant)),
-              const Spacer(),
-              Text('${widget.wordCount} 字',
-                  style: const TextStyle(
-                      fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.primary)),
-            ]),
-          ),
           Container(
             padding: const EdgeInsets.all(12),
             decoration: const BoxDecoration(border: Border(top: BorderSide(color: AppColors.outlineVariant, width: 0.3))),
