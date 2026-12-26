@@ -108,9 +108,8 @@ class _FilesPageState extends State<FilesPage> {
               child: Text(
                 crumbs[i].label,
                 style: TextStyle(
-                  fontSize: 28,
-                  fontWeight: i == crumbs.length - 1 ? FontWeight.w700 : FontWeight.w600,
-                  letterSpacing: -0.4,
+                  fontSize: 16,
+                  fontWeight: i == crumbs.length - 1 ? FontWeight.w600 : FontWeight.w500,
                   color: i == crumbs.length - 1 ? AppColors.onBackground : AppColors.onSurfaceVariant,
                 ),
               ),
@@ -703,6 +702,12 @@ class _FilesPageState extends State<FilesPage> {
   Widget _buildHeader(FileNode? last) {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+        // 页面标题：和写作/素材界面统一（40 号粗体），面包屑放在标题右边
+        const Text('全部文件',
+            style: TextStyle(fontSize: 40, fontWeight: FontWeight.w700,
+                height: 48 / 40, letterSpacing: -0.8,
+                color: AppColors.onBackground)),
+        const SizedBox(width: 16),
         Expanded(child: _buildBreadcrumb(last)),
         if (last != null) ...[
           Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
