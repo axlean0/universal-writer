@@ -671,8 +671,7 @@ class _BookDetailDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     return Dialog(
       backgroundColor: Colors.transparent,
-      insetPadding: const EdgeInsets.only(left: 48),
-      alignment: Alignment.centerRight,
+      // 居中显示（作者要求与其它弹窗统一，不再靠右）
       child: Container(
         width: MediaQuery.of(context).size.width * 0.5,
         constraints: const BoxConstraints(maxWidth: 420),

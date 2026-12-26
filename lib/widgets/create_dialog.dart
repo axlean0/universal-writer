@@ -118,57 +118,6 @@ class _CreateWorkDialogState extends State<CreateWorkDialog> {
                         ],
                       ),
                       const SizedBox(height: 24),
-                      // ── Cover (placeholder) ──
-                      const Text(
-                        '作品封面',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.onSurfaceVariant,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Container(
-                        height: 120,
-                        decoration: BoxDecoration(
-                          color: _type == BookType.book
-                              ? AppColors.primaryContainer.withAlpha(40)
-                              : AppColors.tertiaryContainer.withAlpha(40),
-                          borderRadius: BorderRadius.circular(AppRadius.lg),
-                          border: Border.all(
-                            color: AppColors.outlineVariant,
-                            width: 2,
-                            strokeAlign: BorderSide.strokeAlignInside,
-                          ),
-                        ),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(
-                              Icons.add_photo_alternate,
-                              size: 32,
-                              color: AppColors.outline,
-                            ),
-                            const SizedBox(height: 8),
-                            const Text(
-                              '点击上传封面（可选）',
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: AppColors.outline,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              _type == BookType.book ? '默认：书籍样式封面' : '默认：文章样式封面',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: AppColors.outline,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 24),
                       // ── Name ──
                       const Text(
                         '作品名称',

@@ -1,10 +1,10 @@
-// 分组选择器的组件测试：能自由输入，也能点选现有分组。
+// 分组选择器的组件测试：只列已有分组，末尾可新建分组。
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:universal_writer/widgets/group_picker.dart';
 
 void main() {
-  testWidgets('显示已有分组，点选会回调；输入新分组也会回调', (tester) async {
+  testWidgets('只显示已有分组（不显示不存在的分组），点选会回调', (tester) async {
     String picked = '未分类';
 
     await tester.pumpWidget(MaterialApp(
@@ -17,21 +17,40 @@ void main() {
       ),
     ));
 
-    // 现有分组 + 固定分组都在
     expect(find.text('我的新分组'), findsOneWidget);
     expect(find.text('长篇'), findsOneWidget);
     expect(find.text('未分类'), findsWidgets);
-    expect(find.text('短篇'), findsOneWidget);
+    // 不存在的分组不再自动出现
+    expect(find.text('短篇'), findsNothing);
+    expect(find.text('随笔'), findsNothing);
 
-    // 点选已有分组
     await tester.tap(find.text('我的新分组'));
     await tester.pumpAndSettle();
     expect(picked, '我的新分组');
+    expect(tester.takeException(), isNull);
+  });
 
-    // 自由输入一个新分组
-    await tester.enterText(find.byType(TextField), '临时起的名字');
+  testWidgets('末尾「新建分组」：输入名称并确定后成为选中分组', (tester) async {
+    String picked = '未分类';
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: GroupPicker(
+          initialValue: '未分类',
+          existingGroups: const ['长篇'],
+          onChanged: (v) => picked = v,
+        ),
+      ),
+    ));
+
+    await tester.tap(find.text('新建分组'));
     await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '临时起的名字');
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
+
     expect(picked, '临时起的名字');
+    expect(find.text('临时起的名字'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 }
