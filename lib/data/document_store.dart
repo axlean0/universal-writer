@@ -13,6 +13,8 @@ import 'package:flutter/foundation.dart';
 import '../models/card_model.dart';
 import '../models/editor_models.dart';
 import 'book_index.dart';
+import 'editor_trash.dart';
+import 'history_store.dart';
 import 'settings_store.dart';
 import 'command_stack.dart';
 import 'demo_seed.dart';
@@ -41,6 +43,10 @@ class DocumentStore extends ChangeNotifier {
   String? _txtSourcePath;
 
   bool _dirty = false;
+
+  /// 上一次保存时的快照（历史记录靠差分）
+  BookSnapshot? _snapshot;
+
   bool _saving = false;
   bool _pendingSave = false;
   String? _lastError;
@@ -167,6 +173,7 @@ class DocumentStore extends ChangeNotifier {
     }
 
     _syncIds();
+    _snapshot = BookSnapshot.of(_book!, _cards);
     _dirty = false;
     notifyListeners();
   }
@@ -198,6 +205,7 @@ class DocumentStore extends ChangeNotifier {
     _book = book;
     _cards = <Card>[];
     _syncIds();
+    _snapshot = BookSnapshot.of(book, _cards);
     _dirty = true;
     notifyListeners();
 
@@ -265,6 +273,18 @@ class DocumentStore extends ChangeNotifier {
         }
       }
       await storage.save(book, _cards);
+
+      // 历史记录：和上一次保存对比，得出改正文 / 改章名 / 增删结构
+      final next = BookSnapshot.of(book, _cards);
+      final previous = _snapshot;
+      _snapshot = next;
+      if (previous != null) {
+        final entries = previous.diffTo(next, DateTime.now());
+        if (entries.isNotEmpty) {
+          unawaited(HistoryStore.append(storage.bookDir, entries));
+        }
+      }
+
       _dirty = false;
       _lastError = null;
       // 书架缓存作废：回到书架时字数、修改时间要重新读
@@ -399,9 +419,38 @@ class DocumentStore extends ChangeNotifier {
   }
 
   void removeCard(String id) {
-    _cards.removeWhere((c) => c.id == id);
+    final index = _cards.indexWhere((c) => c.id == id);
+    if (index >= 0) {
+      final card = _cards[index];
+      final dir = bookDir;
+      if (dir != null) {
+        // 删除留底：编辑器回收站里可以恢复
+        unawaited(EditorTrashStore.add(
+          dir,
+          EditorTrashItem(
+            id: 'trash_${DateTime.now().microsecondsSinceEpoch}',
+            kind: 'card',
+            name: card.title,
+            detail: '卡片 · 位置 $index',
+            deletedAt: DateTime.now(),
+            data: {'card': card.toJson(), 'index': index},
+          ),
+        ));
+      }
+      _cards.removeAt(index);
+    }
     markDirty();
     notifyListeners();
+  }
+
+  /// 从编辑器回收站恢复一张卡片（ID 冲突时换新 ID）。
+  Card? restoreCardFromJson(Map<String, dynamic> json) {
+    final card = Card.fromJson(json);
+    if (_cards.any((c) => c.id == card.id)) return null;
+    _cards.add(card);
+    markDirty();
+    notifyListeners();
+    return card;
   }
 
   /// 用编辑后的卡片替换原卡片（ID 不变）。

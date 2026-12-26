@@ -1,3 +1,5 @@
+import 'dart:async';
+
 // 作品数据入口（EditorRepository）。
 //
 // 现在它只是 DocumentStore 的门面：方法签名保持不变，页面调用处几乎不用改。
@@ -9,6 +11,7 @@
 import '../models/editor_models.dart';
 import 'document_commands.dart';
 import 'document_store.dart';
+import 'editor_trash.dart';
 
 class EditorRepository {
   EditorRepository._();
@@ -115,6 +118,25 @@ class EditorRepository {
       final index = v.chapters.indexWhere((c) => c.id == chapterId);
       if (index < 0) continue;
       final chapter = v.chapters.removeAt(index);
+      final dir = _store.bookDir;
+      if (dir != null) {
+        unawaited(EditorTrashStore.add(
+          dir,
+          EditorTrashItem(
+            id: 'trash_${DateTime.now().microsecondsSinceEpoch}',
+            kind: 'chapter',
+            name: chapter.title,
+            detail: '所属卷「${v.title}」· 第 ${index + 1} 章',
+            deletedAt: DateTime.now(),
+            data: {
+              'chapter': chapterToJson(chapter),
+              'volumeId': v.id,
+              'volumeTitle': v.title,
+              'index': index,
+            },
+          ),
+        ));
+      }
       if (kUndoStructuralChanges) {
         _store.pushCommand(DeleteChapterCommand(
           volumeId: v.id,
@@ -130,12 +152,94 @@ class EditorRepository {
     }
   }
 
+  /// 从编辑器回收站恢复一条记录；恢复成功返回 true。
+  bool restoreTrashItem(EditorTrashItem item) {
+    if (!_store.isOpen) return false;
+    final book = _store.book;
+
+    try {
+      if (item.kind == 'card') {
+        final raw = item.data['card'];
+        if (raw is! Map) return false;
+        return _store.restoreCardFromJson(Map<String, dynamic>.from(raw)) != null;
+      }
+
+      if (item.kind == 'volume') {
+        final raw = item.data['volume'];
+        if (raw is! Map) return false;
+        final volume = volumeFromJson(Map<String, dynamic>.from(raw));
+        // ID 已被占用就换新卷
+        var target = volume;
+        if (book.volumes.any((v) => v.id == volume.id)) {
+          target = Volume(id: _store.ids.nextVolumeId(), title: volume.title,
+              chapters: volume.chapters, dramaOutline: volume.dramaOutline,
+              order: volume.order);
+        }
+        final index = ((item.data['index'] as num?)?.toInt() ?? book.volumes.length)
+            .clamp(0, book.volumes.length);
+        book.volumes.insert(index, target);
+        _store.markDirty();
+        return true;
+      }
+
+      if (item.kind == 'chapter') {
+        final raw = item.data['chapter'];
+        if (raw is! Map) return false;
+        var chapter = chapterFromJson(Map<String, dynamic>.from(raw));
+
+        // 找原卷；原卷没了就放进第一卷，再没有就新建一个
+        Volume? volume;
+        final wantVolume = item.data['volumeId'] as String?;
+        for (final v in book.volumes) {
+          if (v.id == wantVolume) { volume = v; break; }
+        }
+        if (volume == null) {
+          if (book.volumes.isEmpty) {
+            volume = Volume(id: _store.ids.nextVolumeId(),
+                title: (item.data['volumeTitle'] as String?) ?? '恢复的卷',
+                order: 0, chapters: []);
+            book.volumes.add(volume);
+          } else {
+            volume = book.volumes.first;
+          }
+        }
+        if (volume.chapters.any((c) => c.id == chapter.id)) {
+          chapter = Chapter(id: _store.ids.nextChapterId(), title: chapter.title,
+              body: chapter.body, dramaOutline: chapter.dramaOutline,
+              wordCount: chapter.wordCount, order: chapter.order);
+        }
+        final index = ((item.data['index'] as num?)?.toInt() ?? volume.chapters.length)
+            .clamp(0, volume.chapters.length);
+        volume.chapters.insert(index, chapter);
+        _store.markDirty();
+        return true;
+      }
+    } catch (_) {
+      return false;
+    }
+    return false;
+  }
+
   void deleteVolume(String volumeId) {
     if (!_store.isOpen) return;
     final book = _store.book;
     final index = book.volumes.indexWhere((v) => v.id == volumeId);
     if (index < 0) return;
     final volume = book.volumes.removeAt(index);
+    final dir = _store.bookDir;
+    if (dir != null) {
+      unawaited(EditorTrashStore.add(
+        dir,
+        EditorTrashItem(
+          id: 'trash_${DateTime.now().microsecondsSinceEpoch}',
+          kind: 'volume',
+          name: volume.title,
+          detail: '含 ${volume.chapters.length} 章',
+          deletedAt: DateTime.now(),
+          data: {'volume': volumeToJson(volume), 'index': index},
+        ),
+      ));
+    }
     if (kUndoStructuralChanges) {
       _store.pushCommand(DeleteVolumeCommand(volume: volume, index: index));
     } else {

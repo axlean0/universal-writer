@@ -11,6 +11,7 @@ class Housekeeping {
   /// 启动时跑一次：清回收站 + 按需自动备份。
   static Future<void> runStartup() async {
     final settings = SettingsStore.i.value;
+    await TrashStore.pruneEmptyStampDirs(); // 顺手清掉空的时间戳目录
     await pruneTrash(settings.trashDays);
     if (!settings.autoBackup) return;
     if (settings.backupFreq == 'exit') return; // 退出时才备份的，启动时不动

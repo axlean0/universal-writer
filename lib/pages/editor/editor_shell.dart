@@ -7,7 +7,10 @@ import '../../models/card_model.dart';
 import '../../models/editor_models.dart';
 import '../../data/card_repository.dart';
 import '../../data/document_commands.dart';
+import '../../data/history_store.dart';
 import '../../data/text_search.dart';
+import '../../widgets/editor/editor_history_dialog.dart';
+import '../../widgets/editor/editor_trash_dialog.dart';
 import '../../data/document_store.dart';
 import '../../data/stats_store.dart';
 import '../../data/editor_repository.dart';
@@ -346,6 +349,41 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
 
+  /// 编辑历史：只读列表（作者定的：不做搜索、不做回滚）。
+  Future<void> _openHistory() async {
+    final dir = DocumentStore.i.bookDir;
+    if (dir == null) {
+      _toast('这部作品还没保存到磁盘，暂时没有历史');
+      return;
+    }
+    final entries = await HistoryStore.load(dir);
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (_) => EditorHistoryDialog(entries: entries),
+    );
+  }
+
+  /// 编辑器回收站：本作品内删掉的章节 / 卷 / 卡片。
+  Future<void> _openTrash() async {
+    final dir = DocumentStore.i.bookDir;
+    if (dir == null) {
+      _toast('这部作品还没保存到磁盘，暂时没有回收站');
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (_) => EditorTrashDialog(
+        bookDir: dir,
+        onChanged: () {
+          _editorKey.currentState?.reloadFromModel();
+          if (mounted) setState(() {});
+        },
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
   // ── 选中 ──
 
   void _selectChapter(Chapter c) {
@@ -517,6 +555,8 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
                   onToggleChecked: _toggleChecked,
                   onReplaceChecked: _replaceChecked,
                   onReplaceAllInChapter: _replaceAllInChapter,
+                  onOpenTrash: _openTrash,
+                  onOpenHistory: _openHistory,
                   onToggleCollapse: _c.toggleTop,
                 ),
               if (!_c.topVisible)

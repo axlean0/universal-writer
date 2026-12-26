@@ -134,6 +134,24 @@ class TrashStore {
     return ok;
   }
 
+  /// 清掉已经空了的时间戳目录（历史遗留或上次删除失败留下的壳）。
+  /// 返回清掉的目录数。
+  static Future<int> pruneEmptyStampDirs() async {
+    final root = await ProjectStorage.trashRoot();
+    if (!await pathExists(root)) return 0;
+    var removed = 0;
+    for (final stamp in await listSubDirectories(root)) {
+      final dir = joinPath(root, stamp);
+      final rows = await listDirectory(dir);
+      // 没有内容文件（只有路径记录小文件也算空）才删
+      final hasContent = rows.any((r) => !r.name.endsWith(sidecarSuffix));
+      if (!hasContent) {
+        if (await deleteDirectory(dir)) removed++;
+      }
+    }
+    return removed;
+  }
+
   static Future<void> clear() async {
     await deleteDirectory(await ProjectStorage.trashRoot());
   }
