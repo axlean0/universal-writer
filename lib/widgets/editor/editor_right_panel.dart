@@ -316,8 +316,10 @@ class _EditorRightPanelState extends State<EditorRightPanel> {
   Widget build(BuildContext context) {
     return Container(
       width: AppSpacing.sidebarWidth,
-      // 左侧分界线改由「收起/展开把手」整条绘制，这里不再画
-      decoration: const BoxDecoration(color: AppColors.surfaceContainerLowest),
+      decoration: const BoxDecoration(
+        color: AppColors.surfaceContainerLowest,
+        border: Border(left: BorderSide(color: AppColors.outlineVariant, width: 0.3)),
+      ),
       child: Column(children: [
         if (widget.onToggleCollapse != null)
           InkWell(

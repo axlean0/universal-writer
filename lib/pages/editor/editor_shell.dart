@@ -680,8 +680,7 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
             child: EditorEdgeHandle(
               axis: Axis.vertical,
               positive: false, // 向左：收起时面板往左走
-              fullLine: true,
-              lineOffset: 16,
+              fullLine: true,
               hitWidth: 32,
               hitHeight: 48,
               onTap: _toggleLeft,
@@ -693,8 +692,7 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
             child: EditorEdgeHandle(
               axis: Axis.vertical,
               positive: true, // 向右：收起时面板往右走
-              fullLine: true,
-              lineOffset: 16,
+              fullLine: true,
               hitWidth: 32,
               hitHeight: 48,
               onTap: _toggleRight,
@@ -712,8 +710,7 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
                   ? EditorEdgeHandle(
                       axis: Axis.vertical,
                       positive: true, // 向右：展开时面板往右走
-                      fullLine: false,
-                      lineOffset: 0,
+                      fullLine: false,
                       hitWidth: 32,
                       hitHeight: 48,
                       onTap: _toggleLeft,
@@ -732,8 +729,7 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
                   ? EditorEdgeHandle(
                       axis: Axis.vertical,
                       positive: false, // 向左：展开时面板往左走
-                      fullLine: false,
-                      lineOffset: 32,
+                      fullLine: false,
                       hitWidth: 32,
                       hitHeight: 48,
                       onTap: _toggleRight,
@@ -752,8 +748,7 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
                   ? EditorEdgeHandle(
                       axis: Axis.horizontal,
                       positive: true, // 向下：展开时顶栏往下走
-                      fullLine: false,
-                      lineOffset: 0,
+                      fullLine: false,
                       hitWidth: 64,
                       hitHeight: 28,
                       onTap: _toggleTop,

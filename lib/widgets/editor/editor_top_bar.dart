@@ -151,14 +151,13 @@ class EditorTopBarState extends State<EditorTopBar> {
         // 收起按钮：藏在顶栏下沿的分界线中间（不碰搜索框）
         if (widget.onToggleCollapse != null)
           Positioned(
-            left: 0, right: 0, bottom: -12, height: 24,
+            left: 0, right: 0, bottom: -11, height: 22,
             child: EditorEdgeHandle(
               axis: Axis.horizontal,
               positive: false, // 向上：收起时面板往上走
               fullLine: true,
-              lineOffset: 12,
               hitWidth: 64,
-              hitHeight: 24,
+              hitHeight: 22,
               onTap: widget.onToggleCollapse,
             ),
           ),
