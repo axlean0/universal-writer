@@ -11,6 +11,7 @@ import '../../data/history_store.dart';
 import '../../data/import_bridge.dart';
 import '../../data/text_search.dart';
 import '../../widgets/editor/editor_history_dialog.dart';
+import '../../widgets/editor/editor_edge_handle.dart';
 import '../../widgets/editor/editor_trash_dialog.dart';
 import '../../data/document_store.dart';
 import '../../data/stats_store.dart';
@@ -643,58 +644,102 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
             ]),
           ),
         ]),
-        // ── 面板收起/展开按钮（最上层）──
-        // 面板展开时：收起按钮一直显示（顶栏里的那个不变）
+        // ── 面板收起/展开把手（最上层）：线与箭头融合在分界线上 ──
+        // 面板展开时：分界线中间的箭头一直显示
         if (_c.leftVisible)
           Positioned(
-            left: AppSpacing.sidebarWidth - 12, top: 0, bottom: 0,
-            child: Center(child: _edgeBtn(Icons.chevron_left, _c.toggleLeft)),
+            left: AppSpacing.sidebarWidth - 16, top: 0, bottom: 0, width: 32,
+            child: Center(
+              child: EditorEdgeHandle(
+                axis: Axis.vertical,
+                positive: false, // 向左凸：收起时面板往左走
+                fullLine: true,
+                lineOffset: 16,
+                width: 32,
+                height: 48,
+                onTap: _c.toggleLeft,
+              ),
+            ),
           ),
         if (_c.rightVisible)
           Positioned(
-            right: AppSpacing.sidebarWidth - 12, top: 0, bottom: 0,
-            child: Center(child: _edgeBtn(Icons.chevron_right, _c.toggleRight)),
+            right: AppSpacing.sidebarWidth - 16, top: 0, bottom: 0, width: 32,
+            child: Center(
+              child: EditorEdgeHandle(
+                axis: Axis.vertical,
+                positive: true, // 向右凸：收起时面板往右走
+                fullLine: true,
+                lineOffset: 16,
+                width: 32,
+                height: 48,
+                onTap: _c.toggleRight,
+              ),
+            ),
           ),
-        // 面板收起后：只有鼠标移到边缘 24px 的条里才出现展开按钮
+        // 面板收起后：边缘 32px 检测条里悬停才出现小箭头
         if (!_c.leftVisible)
           Positioned(
-            left: 0, top: 0, bottom: 0, width: 24,
+            left: 0, top: 0, bottom: 0, width: 32,
             child: MouseRegion(
               opaque: true,
               onEnter: (_) => setState(() => _leftEdgeHover = true),
               onExit: (_) => setState(() => _leftEdgeHover = false),
               child: Center(
                 child: _leftEdgeHover
-                    ? _edgeBtn(Icons.chevron_right, _c.toggleLeft)
-                    : const SizedBox(width: 24, height: 24),
+                    ? EditorEdgeHandle(
+                        axis: Axis.vertical,
+                        positive: true, // 向右凸：展开时面板往右走
+                        fullLine: false,
+                        lineOffset: 0,
+                        width: 32,
+                        height: 48,
+                        onTap: _c.toggleLeft,
+                      )
+                    : const SizedBox(width: 32, height: 48),
               ),
             ),
           ),
         if (!_c.rightVisible)
           Positioned(
-            right: 0, top: 0, bottom: 0, width: 24,
+            right: 0, top: 0, bottom: 0, width: 32,
             child: MouseRegion(
               opaque: true,
               onEnter: (_) => setState(() => _rightEdgeHover = true),
               onExit: (_) => setState(() => _rightEdgeHover = false),
               child: Center(
                 child: _rightEdgeHover
-                    ? _edgeBtn(Icons.chevron_left, _c.toggleRight)
-                    : const SizedBox(width: 24, height: 24),
+                    ? EditorEdgeHandle(
+                        axis: Axis.vertical,
+                        positive: false, // 向左凸
+                        fullLine: false,
+                        lineOffset: 32,
+                        width: 32,
+                        height: 48,
+                        onTap: _c.toggleRight,
+                      )
+                    : const SizedBox(width: 32, height: 48),
               ),
             ),
           ),
         if (!_c.topVisible)
           Positioned(
-            top: 0, left: 0, right: 0, height: 24,
+            top: 0, left: 0, right: 0, height: 32,
             child: MouseRegion(
               opaque: true,
               onEnter: (_) => setState(() => _topEdgeHover = true),
               onExit: (_) => setState(() => _topEdgeHover = false),
               child: Center(
                 child: _topEdgeHover
-                    ? _edgeBtn(Icons.expand_more, _c.toggleTop)
-                    : const SizedBox(width: 24, height: 24),
+                    ? EditorEdgeHandle(
+                        axis: Axis.horizontal,
+                        positive: true, // 向下凸：展开时顶栏往下走
+                        fullLine: false,
+                        lineOffset: 0,
+                        width: 64,
+                        height: 24,
+                        onTap: _c.toggleTop,
+                      )
+                    : const SizedBox(width: 64, height: 24),
               ),
             ),
           ),
@@ -712,24 +757,4 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
     );
   }
 
-  Widget _edgeBtn(IconData icon, VoidCallback onTap) => MouseRegion(
-    cursor: SystemMouseCursors.click,
-    child: Material(
-      color: Colors.white.withAlpha(240),
-      shape: CircleBorder(
-        side: BorderSide(color: AppColors.outlineVariant.withAlpha(170)),
-      ),
-      elevation: 2,
-      shadowColor: Colors.black26,
-      child: InkWell(
-        onTap: onTap,
-        customBorder: const CircleBorder(),
-        child: SizedBox(
-          width: 26,
-          height: 26,
-          child: Icon(icon, size: 16, color: AppColors.onSurfaceVariant),
-        ),
-      ),
-    ),
-  );
 }
