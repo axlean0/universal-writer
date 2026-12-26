@@ -53,6 +53,9 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
   SearchScope _searchScope = SearchScope.work;
   final Set<String> _checked = {};
 
+  /// 是否处于全屏（右侧栏图标跟着变）
+  bool _isFullscreen = false;
+
   /// 卷/章范围下拉选中的目标（null = 当前）
   String? _scopeVolumeId;
   String? _scopeChapterId;
@@ -616,6 +619,7 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
                         onRedo: _redo,
                         onToggleReadOnly: _c.toggleReadOnly,
                         onToggleFullscreen: _toggleFullscreen,
+                  isFullscreen: _isFullscreen,
                         onToggleFocus: _toggleFocus,
                         onSave: _save,
                         onToggleQuickView: _c.toggleQuickView,
@@ -646,32 +650,6 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
           Positioned(
             right: -4, top: 0, bottom: 0,
             child: Center(child: _edgeBtn(Icons.chevron_left, _c.toggleRight)),
-          ),
-        // 专注模式下没有顶栏，给一个明显的退出入口
-        if (_c.isFocus)
-          Positioned(
-            top: 16,
-            right: 20,
-            child: Material(
-              color: Colors.transparent,
-              child: InkWell(
-                onTap: _c.exitFocus,
-                borderRadius: BorderRadius.circular(999),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withAlpha(150),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: const Row(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(Icons.close, size: 14, color: Colors.white),
-                    SizedBox(width: 6),
-                    Text('退出专注（Esc）',
-                        style: TextStyle(fontSize: 12, color: Colors.white)),
-                  ]),
-                ),
-              ),
-            ),
           ),
       ]),
     );

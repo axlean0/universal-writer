@@ -9,6 +9,9 @@ class EditorRightPanel extends StatefulWidget {
   final VoidCallback? onToggleCollapse;
   final VoidCallback? onToggleReadOnly;
   final VoidCallback? onToggleFullscreen;
+
+  /// 当前是否处于全屏（决定图标是「全屏」还是「退出全屏」）
+  final bool isFullscreen;
   final VoidCallback? onToggleFocus;
   final VoidCallback? onSave;
   final VoidCallback? onUndo;
@@ -48,6 +51,7 @@ class EditorRightPanel extends StatefulWidget {
     super.key,
     this.onToggleCollapse, this.onToggleReadOnly, this.onToggleFullscreen,
     this.onToggleFocus, this.onSave, this.onUndo, this.onRedo,
+    this.isFullscreen = false,
     this.onSelectBookOutline, this.onTabChanged,
     this.isReadOnly = false, this.quickViewExpanded = false, this.onToggleQuickView,
     this.wordCount = 0, this.elapsedSeconds = 0,
@@ -411,6 +415,23 @@ class _EditorRightPanelState extends State<EditorRightPanel> {
               ? const SizedBox.shrink()
               : Column(mainAxisSize: MainAxisSize.min, children: [
           const SizedBox(height: 8),
+          // 字数统计：按作者要求先只保留「本章字数」
+          Container(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+            decoration: const BoxDecoration(
+              border: Border(top: BorderSide(color: AppColors.outlineVariant, width: 0.3)),
+            ),
+            child: Row(children: [
+              const Icon(Icons.text_fields, size: 16, color: AppColors.outline),
+              const SizedBox(width: 8),
+              const Text('本章字数',
+                  style: TextStyle(fontSize: 13, color: AppColors.onSurfaceVariant)),
+              const Spacer(),
+              Text('${widget.wordCount} 字',
+                  style: const TextStyle(
+                      fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.primary)),
+            ]),
+          ),
           Container(
             padding: const EdgeInsets.all(12),
             decoration: const BoxDecoration(border: Border(top: BorderSide(color: AppColors.outlineVariant, width: 0.3))),
@@ -418,7 +439,8 @@ class _EditorRightPanelState extends State<EditorRightPanel> {
               crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
               mainAxisSpacing: 4, crossAxisSpacing: 4, childAspectRatio: 2.2,
               children: [
-                _fnBtn(Icons.fullscreen, '全屏', widget.onToggleFullscreen),
+                _fnBtn(widget.isFullscreen ? Icons.fullscreen_exit : Icons.fullscreen,
+                    widget.isFullscreen ? '退出全屏' : '全屏', widget.onToggleFullscreen),
                 _fnBtn(Icons.self_improvement, '专注', widget.onToggleFocus),
                 // 第二排：中侧是文本编辑器时才需要撤销/重做；
                 // 剧作-卡片的中间是卡片管理区，按设计稿换成管理/关联。
