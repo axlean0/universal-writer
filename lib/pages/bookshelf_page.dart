@@ -1,8 +1,15 @@
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../models/book.dart';
 import '../data/book_index.dart';
+import '../data/io_adapter.dart';
+import '../data/cover_service.dart';
+import '../widgets/cover_crop_dialog.dart';
+import '../data/import_bridge.dart';
 import '../data/document_store.dart';
 import '../data/demo_seed.dart';
 import '../widgets/sidebar.dart';
@@ -35,6 +42,9 @@ class BookshelfPage extends StatefulWidget {
 class _BookshelfPageState extends State<BookshelfPage> {
   List<Book> _books = [];
   List<Book> _trashedBooks = [];
+
+  /// 作品 ID → 封面绝对路径（只收真正存在的）
+  Map<String, String> _covers = {};
   SortMode _sortMode = SortMode.nameAsc;
   ViewMode _viewMode = ViewMode.multi;
   bool _batchMode = false;
@@ -85,9 +95,17 @@ class _BookshelfPageState extends State<BookshelfPage> {
       }
       final entries = await BookIndex.scan(force: force);
       final trash = await BookIndex.scanTrash();
+      // 封面：作品文件夹下有没有 封面.png
+      final covers = <String, String>{};
+      for (final e in entries) {
+        if (e.dir.isEmpty) continue;
+        final path = CoverService.coverPath(e.dir);
+        if (await pathExists(path)) covers[e.book.id] = path;
+      }
       if (!mounted) return;
       setState(() {
         _entries = {for (final e in entries) e.book.id: e};
+        _covers = covers;
         _books = [for (final e in entries) e.book];
         _trashEntries = {
           for (final t in trash)
@@ -261,9 +279,44 @@ class _BookshelfPageState extends State<BookshelfPage> {
         book: book,
         onDelete: () => _deleteBook(book),
         onRename: () => _renameBook(book),
+        onEdit: () {
+          Navigator.of(context).pop();
+          _editBook(book);
+        },
       ),
     );
   }
+  /// 修改作品：分组 / 简介（右键菜单「修改」）。
+  Future<void> _editBook(Book book) async {
+    final entry = _entries[book.id];
+    if (entry == null) {
+      _toast('找不到这部作品的文件');
+      return;
+    }
+    final result = await showDialog<_BookEditResult>(
+      context: context,
+      builder: (_) => _EditBookDialog(
+        initialGroup: book.group,
+        initialDescription: book.description,
+        initialCoverPath: _covers[book.id],
+      ),
+    );
+    if (result == null) return;
+    final ok = await BookIndex.updateMeta(entry,
+        group: result.group, description: result.description);
+    if (result.coverBytes != null) {
+      await CoverService.save(entry.dir, result.coverBytes!);
+    } else if (result.removeCover) {
+      await CoverService.remove(entry.dir);
+    }
+    if (!mounted) return;
+    if (!ok) {
+      _toast('保存失败：文件可能被占用');
+      return;
+    }
+    await _load(force: true);
+  }
+
   Future<void> _openBook(Book book) async {
     final entry = _entries[book.id];
     if (entry != null && entry.isTxt) {
@@ -472,7 +525,7 @@ class _BookshelfPageState extends State<BookshelfPage> {
             child: HoverLift(
               borderRadius: BorderRadius.circular(AppRadius.lg),
               child: BookCardHorizontal(
-                book: book, batchMode: _batchMode,
+                book: book, coverPath: _covers[book.id], batchMode: _batchMode,
                 selected: _selectedIds.contains(book.id),
                 onSelectToggle: () => _toggleSelection(book.id),
                 onTap: () => _openBook(book),
@@ -501,7 +554,7 @@ class _BookshelfPageState extends State<BookshelfPage> {
         return HoverLift(
           borderRadius: BorderRadius.circular(AppRadius.lg),
           child: BookCard(
-            book: book, batchMode: _batchMode,
+            book: book, coverPath: _covers[book.id], batchMode: _batchMode,
             selected: _selectedIds.contains(book.id),
             onSelectToggle: () => _toggleSelection(book.id),
             onTap: () => _openBook(book),
@@ -537,7 +590,7 @@ class _BookshelfPageState extends State<BookshelfPage> {
               return HoverLift(
                 borderRadius: BorderRadius.circular(AppRadius.lg),
                 child: BookCard(
-                  book: book, batchMode: _batchMode,
+                  book: book, coverPath: _covers[book.id], batchMode: _batchMode,
                   selected: _selectedIds.contains(book.id),
                   onSelectToggle: () => _toggleSelection(book.id),
                   onTap: () => _openBook(book),
@@ -596,7 +649,12 @@ class _BookDetailDialog extends StatelessWidget {
   final Book book;
   final VoidCallback onDelete;
   final VoidCallback onRename;
-  const _BookDetailDialog({required this.book, required this.onDelete, required this.onRename});
+  final VoidCallback? onEdit;
+  const _BookDetailDialog(
+      {required this.book,
+      required this.onDelete,
+      required this.onRename,
+      this.onEdit});
 
   @override
   Widget build(BuildContext context) {
@@ -625,6 +683,14 @@ class _BookDetailDialog extends StatelessWidget {
               ]),
               const SizedBox(height: 24),
               _detailRow('作品名称', book.title),
+              _detailRow(
+                '作品简介',
+                book.description.trim().isEmpty
+                    ? '（还没有简介）'
+                    : (book.description.trim().length > 100
+                        ? '${book.description.trim().substring(0, 100)}…'
+                        : book.description.trim()),
+              ),
               _detailRow('作品类型', book.type == BookType.book ? '书籍' : '文章'),
               _detailRow('占用空间', '${(book.wordCount * 0.5).toStringAsFixed(1)} KB'),
               _detailRow('创建时间', '${book.createdAt.year}-${book.createdAt.month.toString().padLeft(2, '0')}-${book.createdAt.day.toString().padLeft(2, '0')}'),
@@ -640,7 +706,7 @@ class _BookDetailDialog extends StatelessWidget {
               const SizedBox(width: 8),
               TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('导出')),
               const SizedBox(width: 8),
-              TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('修改')),
+              TextButton(onPressed: () { if (onEdit != null) { onEdit!(); } else { Navigator.of(context).pop(); } }, child: const Text('修改')),
               const SizedBox(width: 8),
               TextButton(
                 onPressed: () { onDelete(); Navigator.of(context).pop(); },
@@ -661,6 +727,199 @@ class _BookDetailDialog extends StatelessWidget {
         SizedBox(width: 72, child: Text(label, style: const TextStyle(fontSize: 13, color: AppColors.outline))),
         Expanded(child: Text(value, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400, color: AppColors.onSurface))),
       ]),
+    );
+  }
+}
+
+// ── 修改作品：分组 / 简介 ──
+
+class _BookEditResult {
+  final String group;
+  final String description;
+
+  /// 新选的封面（PNG 字节）；为 null 表示没换封面
+  final Uint8List? coverBytes;
+
+  /// 是否要移除封面（恢复默认样式）
+  final bool removeCover;
+
+  const _BookEditResult({
+    required this.group,
+    required this.description,
+    this.coverBytes,
+    this.removeCover = false,
+  });
+}
+
+class _EditBookDialog extends StatefulWidget {
+  final String initialGroup;
+  final String initialDescription;
+  final String? initialCoverPath;
+  const _EditBookDialog({
+    required this.initialGroup,
+    required this.initialDescription,
+    this.initialCoverPath,
+  });
+
+  @override
+  State<_EditBookDialog> createState() => _EditBookDialogState();
+}
+
+class _EditBookDialogState extends State<_EditBookDialog> {
+  late final TextEditingController _groupCtrl;
+  late final TextEditingController _descCtrl;
+
+  /// 新选的封面（还没保存到磁盘）
+  Uint8List? _coverBytes;
+  bool _removeCover = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _groupCtrl = TextEditingController(text: widget.initialGroup);
+    _descCtrl = TextEditingController(text: widget.initialDescription);
+  }
+
+  @override
+  void dispose() {
+    _groupCtrl.dispose();
+    _descCtrl.dispose();
+    super.dispose();
+  }
+
+  bool get _hasCover => _coverBytes != null ||
+      (!_removeCover &&
+          widget.initialCoverPath != null &&
+          widget.initialCoverPath!.isNotEmpty &&
+          File(widget.initialCoverPath!).existsSync());
+
+  Widget _coverPreview() {
+    if (!_hasCover) {
+      return Container(
+        width: 80,
+        height: 120,
+        decoration: BoxDecoration(
+          color: AppColors.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+          border: Border.all(color: AppColors.outlineVariant),
+        ),
+        child: const Center(
+          child: Text('默认', style: TextStyle(fontSize: 12, color: AppColors.outline)),
+        ),
+      );
+    }
+    final image = _coverBytes != null
+        ? MemoryImage(_coverBytes!) as ImageProvider
+        : FileImage(File(widget.initialCoverPath!)) as ImageProvider;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(AppRadius.lg),
+      child: Image(image: image, width: 80, height: 120, fit: BoxFit.cover),
+    );
+  }
+
+  Future<void> _pickCover() async {
+    final paths = await ImportBridge.pickFiles();
+    if (paths.isEmpty || !mounted) return;
+    final bytes = await readBinaryFile(paths.first);
+    if (bytes == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('读不出这张图片')));
+      }
+      return;
+    }
+    if (!mounted) return;
+    final cropped = await showDialog<Uint8List>(
+      context: context,
+      builder: (_) => CoverCropDialog(bytes: bytes),
+    );
+    if (cropped == null || !mounted) return;
+    setState(() {
+      _coverBytes = cropped;
+      _removeCover = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('修改作品'),
+      content: SizedBox(
+        width: 420,
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            _coverPreview(),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('封面',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.onSurfaceVariant)),
+                const SizedBox(height: 4),
+                const Text('可以上传图片并框选裁剪；不上传就用默认样式，卡片尺寸不变。',
+                    style: TextStyle(fontSize: 12, height: 1.4, color: AppColors.outline)),
+                const SizedBox(height: 8),
+                Wrap(spacing: 8, runSpacing: 4, children: [
+                  OutlinedButton.icon(
+                    onPressed: _pickCover,
+                    icon: const Icon(Icons.image_outlined, size: 16),
+                    label: Text(_hasCover ? '更换封面' : '选择图片'),
+                  ),
+                  if (_hasCover)
+                    TextButton(
+                      onPressed: () => setState(() {
+                        _coverBytes = null;
+                        _removeCover = true;
+                      }),
+                      child: const Text('恢复默认'),
+                    ),
+                ]),
+              ]),
+            ),
+          ]),
+          const SizedBox(height: 18),
+          const Text('作品分组', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.onSurfaceVariant)),
+          const SizedBox(height: 6),
+          TextField(
+            controller: _groupCtrl,
+            style: const TextStyle(fontSize: 14),
+            decoration: const InputDecoration(hintText: '如：长篇 / 短篇 / 随笔'),
+          ),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, children: [
+            for (final g in const ['未分类', '长篇', '短篇', '随笔'])
+              ActionChip(
+                label: Text(g, style: const TextStyle(fontSize: 12)),
+                onPressed: () => setState(() => _groupCtrl.text = g),
+              ),
+          ]),
+          const SizedBox(height: 18),
+          const Text('作品简介', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.onSurfaceVariant)),
+          const SizedBox(height: 6),
+          TextField(
+            controller: _descCtrl,
+            maxLines: 4,
+            style: const TextStyle(fontSize: 14),
+            decoration: const InputDecoration(hintText: '一句话或一段话，介绍这部作品'),
+          ),
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
+        FilledButton(
+          onPressed: () {
+            Navigator.pop(
+              context,
+              _BookEditResult(
+                group: _groupCtrl.text.trim().isEmpty ? '未分类' : _groupCtrl.text.trim(),
+                description: _descCtrl.text.trim(),
+                coverBytes: _coverBytes,
+                removeCover: _removeCover,
+              ),
+            );
+          },
+          child: const Text('保存'),
+        ),
+      ],
     );
   }
 }

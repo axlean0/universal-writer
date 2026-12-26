@@ -282,6 +282,26 @@ class BookIndex {
   // ── 回收站 ──
 
   /// 把作品移入回收站。
+  /// 改作品的分组 / 简介（写回 作品.json，不碰正文）。
+  static Future<bool> updateMeta(BookEntry entry,
+      {String? description, String? group}) async {
+    final path = joinPath(entry.dir, ProjectStorage.fileSkeleton);
+    final raw = await readTextFile(path);
+    if (raw == null || raw.trim().isEmpty) return false;
+    try {
+      final json = jsonDecode(raw);
+      if (json is! Map<String, dynamic>) return false;
+      if (description != null) json['description'] = description;
+      if (group != null) json['group'] = group;
+      await writeTextFile(
+          path, const JsonEncoder.withIndent('  ').convert(json));
+      invalidate();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<String?> moveToTrash(BookEntry entry) async {
     final dest = await TrashStore.move(entry.dir);
     if (dest != null) invalidate();

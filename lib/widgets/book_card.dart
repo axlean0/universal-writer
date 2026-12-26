@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import '../theme/app_theme.dart';
@@ -6,6 +8,9 @@ import '../models/book.dart';
 /// A vertical book card for the grid view (multi-column / grouped).
 class BookCard extends StatelessWidget {
   final Book book;
+
+  /// 封面图路径（没有就 null，用默认样式）
+  final String? coverPath;
   final VoidCallback? onTap;
   final VoidCallback? onDoubleTap;
   final VoidCallback? onLongPress;
@@ -16,6 +21,7 @@ class BookCard extends StatelessWidget {
   const BookCard({
     super.key,
     required this.book,
+    this.coverPath,
     this.onTap,
     this.onDoubleTap,
     this.onLongPress,
@@ -85,8 +91,23 @@ class BookCard extends StatelessWidget {
           border: Border.all(color: AppColors.outlineVariant),
         ),
         clipBehavior: Clip.antiAlias,
-        child: _buildDefaultCover(),
+        child: _buildCoverChild(),
       ),
+    );
+  }
+
+  /// 有封面图就用图片，没有就用默认样式（尺寸、圆角都不变）。
+  Widget _buildCoverChild() {
+    final path = coverPath;
+    if (path == null || path.isEmpty) return _buildDefaultCover();
+    final file = File(path);
+    if (!file.existsSync()) return _buildDefaultCover();
+    return Image.file(
+      file,
+      fit: BoxFit.cover,
+      width: double.infinity,
+      height: double.infinity,
+      errorBuilder: (_, _, _) => _buildDefaultCover(),
     );
   }
 
@@ -182,6 +203,9 @@ class BookCard extends StatelessWidget {
 /// Shows cover on the left, info on the right.
 class BookCardHorizontal extends StatelessWidget {
   final Book book;
+
+  /// 封面图路径（没有就 null，用默认样式）
+  final String? coverPath;
   final VoidCallback? onTap;
   final VoidCallback? onDoubleTap;
   final VoidCallback? onLongPress;
@@ -192,6 +216,7 @@ class BookCardHorizontal extends StatelessWidget {
   const BookCardHorizontal({
     super.key,
     required this.book,
+    this.coverPath,
     this.onTap,
     this.onDoubleTap,
     this.onLongPress,
@@ -232,13 +257,26 @@ class BookCardHorizontal extends StatelessWidget {
                       : AppColors.tertiaryContainer.withAlpha(40),
                   borderRadius: BorderRadius.circular(AppRadius.lg),
                 ),
-                child: Center(
-                  child: Icon(
-                    book.type == BookType.book ? Icons.book : Icons.article,
-                    size: 32,
-                    color: AppColors.primary.withAlpha(80),
-                  ),
-                ),
+                clipBehavior: Clip.antiAlias,
+                child: (coverPath != null &&
+                        coverPath!.isNotEmpty &&
+                        File(coverPath!).existsSync())
+                    ? Image.file(File(coverPath!), fit: BoxFit.cover,
+                        width: double.infinity, height: double.infinity,
+                        errorBuilder: (_, _, _) => Center(
+                              child: Icon(
+                                book.type == BookType.book ? Icons.book : Icons.article,
+                                size: 32,
+                                color: AppColors.primary.withAlpha(80),
+                              ),
+                            ))
+                    : Center(
+                        child: Icon(
+                          book.type == BookType.book ? Icons.book : Icons.article,
+                          size: 32,
+                          color: AppColors.primary.withAlpha(80),
+                        ),
+                      ),
               ),
             ),
             const SizedBox(width: 20),
