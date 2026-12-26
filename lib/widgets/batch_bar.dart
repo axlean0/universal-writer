@@ -40,16 +40,8 @@ class BatchActionBar extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 24),
-              TextButton(
-                onPressed: onCancel,
-                child: const Text(
-                  '取消批量',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: Colors.white60,
-                  ),
-                ),
-              ),
+              // 和右边三个操作统一样式（胶囊 + 图标 + 文字）
+              _buildAction(Icons.close, '取消批量', onCancel),
             ],
           ),
           Row(

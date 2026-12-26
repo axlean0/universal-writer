@@ -1,4 +1,5 @@
 // 真实顶栏的冒烟测试：点搜索框、切范围、切替换，都不能抛异常。
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:universal_writer/data/text_search.dart';
@@ -67,4 +68,54 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('搜索框空着时，提示只在鼠标移上去才出现', (tester) async {
+    final searchCtrl = TextEditingController();
+    final replaceCtrl = TextEditingController();
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: EditorTopBar(
+          searchCtrl: searchCtrl,
+          replaceCtrl: replaceCtrl,
+          searchHits: const [],
+          searchTruncated: 0,
+          searchScope: SearchScope.work,
+          volumes: const [],
+          currentVolumeTitle: '当前卷',
+          onSearch: (_) {},
+          onScopeChanged: (_) {},
+          onScopeVolumeChanged: (_) {},
+          onScopeChapterChanged: (_) {},
+          onChapterFilterVolumeChanged: (_) {},
+          onJumpToHit: (_) {},
+          checkedKeys: const {},
+          onToggleChecked: (_) {},
+          onReplaceChecked: () {},
+          onReplaceAllInChapter: () {},
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    // 没悬停 → 不显示提示
+    expect(find.text('查找并定位（Ctrl+F）'), findsNothing);
+
+    final field = find.byType(TextField).first;
+    final center = tester.getCenter(field);
+    final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await gesture.addPointer(location: center);
+    addTearDown(gesture.removePointer);
+    await tester.pump();
+    await gesture.moveTo(center + const Offset(1, 0));
+    await tester.pump();
+
+    expect(find.text('查找并定位（Ctrl+F）'), findsOneWidget);
+
+    // 移开 → 提示又消失
+    await gesture.moveTo(const Offset(5, 5));
+    await tester.pumpAndSettle();
+    expect(find.text('查找并定位（Ctrl+F）'), findsNothing);
+    expect(tester.takeException(), isNull);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 }

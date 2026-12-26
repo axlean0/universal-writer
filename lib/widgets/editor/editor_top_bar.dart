@@ -75,6 +75,9 @@ class EditorTopBarState extends State<EditorTopBar> {
   bool _panelOpen = false;
   bool _findReplaceMode = false;
 
+  /// 鼠标是否在搜索框上（提示只在悬停时显示）
+  bool _hoverSearch = false;
+
   /// 搜索框和面板共用的点击组（避免点面板被当成点外面）
   final Object _searchGroup = Object();
 
@@ -169,7 +172,10 @@ class EditorTopBarState extends State<EditorTopBar> {
               tapGroupId: _searchGroup,
               visible: _panelOpen,
               panel: _panelOpen ? _buildPanel(hits) : null,
-              anchor: Container(
+              anchor: MouseRegion(
+                onEnter: (_) => setState(() => _hoverSearch = true),
+                onExit: (_) => setState(() => _hoverSearch = false),
+                child: Container(
               constraints: const BoxConstraints(maxWidth: 672),
               decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(AppRadius.pill),
                 border: Border.all(color: _focus.hasFocus ? AppColors.primary : AppColors.outline, width: 1.5),
@@ -182,14 +188,17 @@ class EditorTopBarState extends State<EditorTopBar> {
                   onTap: () => setState(() => _panelOpen = true),
                   onChanged: widget.onSearch,
                   style: const TextStyle(fontSize: 15, color: AppColors.onSurface),
-                  decoration: const InputDecoration(
-                    hintText: '查找并定位（Ctrl+F）', hintStyle: TextStyle(fontSize: 15, color: AppColors.outline),
+                  decoration: InputDecoration(
+                    // 提示只在鼠标移到搜索框上时显示（作者要求）
+                    hintText: _hoverSearch ? '查找并定位（Ctrl+F）' : null,
+                    hintStyle: const TextStyle(fontSize: 15, color: AppColors.outline),
                     border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none,
-                    filled: false, isDense: true, contentPadding: EdgeInsets.symmetric(vertical: 8),
+                    filled: false, isDense: true, contentPadding: const EdgeInsets.symmetric(vertical: 8),
                   ),
                 )),
               ]),
             )),
+            ),
             ),
           ]),
         ),

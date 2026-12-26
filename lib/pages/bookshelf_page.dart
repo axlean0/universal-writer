@@ -8,6 +8,7 @@ import '../models/book.dart';
 import '../data/book_index.dart';
 import '../data/io_adapter.dart';
 import '../data/cover_service.dart';
+import '../data/edited_time.dart';
 import '../widgets/cover_crop_dialog.dart';
 import '../widgets/group_picker.dart';
 import '../data/import_bridge.dart';
@@ -426,7 +427,8 @@ class _BookshelfPageState extends State<BookshelfPage> {
 
   // ── Header: welcome + actions on top line, stats below ──
   Widget _buildHeader() {
-    final lastBook = _books.isNotEmpty ? _books.first : null;
+    // 「上次编辑」取真正最近修改的那一部（不是列表第一项）
+    final lastBook = pickLastEdited(_books);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -452,7 +454,13 @@ class _BookshelfPageState extends State<BookshelfPage> {
                   ),
                   const SizedBox(height: 2),
                   Text(lastBook.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: AppColors.onSurfaceVariant),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(formatEditedTime(lastBook.lastEditedAt),
+                    style: const TextStyle(fontSize: 11, color: AppColors.outline),
                   ),
                 ],
               ),

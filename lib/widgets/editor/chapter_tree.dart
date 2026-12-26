@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../models/editor_models.dart';
 import '../../data/editor_repository.dart';
 import '../../theme/app_theme.dart';
+import '../hover_scroll_text.dart';
 
 String _toCn(int n) {
   if (n <= 0) return '零';
@@ -356,9 +357,13 @@ class _ChapterTreeState extends State<ChapterTree> {
               child: const Padding(padding: EdgeInsets.all(4),
                 child: Icon(Icons.arrow_back, size: 24, color: AppColors.onSurfaceVariant))),
             const SizedBox(width: 12),
-            Expanded(child: Text(book.title, maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 20,
-                  fontWeight: FontWeight.w700, color: AppColors.onSurface))),
+            Expanded(
+              child: HoverScrollText(
+                book.title,
+                style: const TextStyle(fontSize: 20,
+                    fontWeight: FontWeight.w700, color: AppColors.onSurface),
+              ),
+            ),
           ]),
         ),
         const SizedBox(height: 20),
