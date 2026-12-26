@@ -6,7 +6,6 @@ import '../../data/text_search.dart';
 import '../../models/editor_models.dart';
 import '../../theme/app_theme.dart';
 import '../search_overlay.dart';
-import 'editor_edge_handle.dart';
 
 class EditorTopBar extends StatefulWidget {
   final TextEditingController searchCtrl;
@@ -124,6 +123,12 @@ class EditorTopBarState extends State<EditorTopBar> {
         SafeArea(bottom: false, child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         child: Row(children: [
+          // 顶栏收起按钮：回到搜索框前面，就是一个向上的箭头（作者要求回退）
+          if (widget.onToggleCollapse != null)
+            Padding(padding: const EdgeInsets.only(right: 12),
+              child: InkWell(onTap: widget.onToggleCollapse, borderRadius: BorderRadius.circular(4),
+                child: const Padding(padding: EdgeInsets.all(4),
+                    child: Icon(Icons.expand_less, size: 18, color: AppColors.onSurfaceVariant)))),
           Expanded(child: _buildSearch()),
           const SizedBox(width: AppSpacing.stackMd),
           Container(
@@ -148,19 +153,6 @@ class EditorTopBarState extends State<EditorTopBar> {
           _iconBtn(Icons.more_vert, '更多', null),
         ]),
       )),
-        // 收起按钮：藏在顶栏下沿的分界线中间（不碰搜索框）
-        if (widget.onToggleCollapse != null)
-          Positioned(
-            left: 0, right: 0, bottom: -11, height: 22,
-            child: EditorEdgeHandle(
-              axis: Axis.horizontal,
-              positive: false, // 向上：收起时面板往上走
-              fullLine: true,
-              hitWidth: 64,
-              hitHeight: 22,
-              onTap: widget.onToggleCollapse,
-            ),
-          ),
       ]),
       ),
       );

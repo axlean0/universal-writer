@@ -67,15 +67,15 @@ class EditorEdgeHandle extends StatelessWidget {
         ? (positive ? Icons.chevron_right : Icons.chevron_left)
         : (positive ? Icons.expand_more : Icons.expand_less);
     return Container(
-      width: vertical ? 22 : 44,
-      height: vertical ? 44 : 22,
+      width: vertical ? 15 : 30,
+      height: vertical ? 30 : 15,
       decoration: BoxDecoration(
         // 填充色 = 界面底色，只是为了把分界线擦掉一小段，不是单独的白色块
         color: AppColors.background,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(6),
         border: Border.all(color: AppColors.outlineVariant, width: 1),
       ),
-      child: Icon(icon, size: vertical ? 16 : 16, color: AppColors.outline),
+      child: Icon(icon, size: 11, color: AppColors.outline),
     );
   }
 }
