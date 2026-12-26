@@ -53,4 +53,25 @@ void main() {
     expect(find.text('临时起的名字'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('点了别的分组后，新建分组输入框自动收起', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: GroupPicker(
+          initialValue: '未分类',
+          existingGroups: const ['长篇'],
+          onChanged: (_) {},
+        ),
+      ),
+    ));
+
+    await tester.tap(find.text('新建分组'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsOneWidget);
+
+    await tester.tap(find.text('长篇'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 }

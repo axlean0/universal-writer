@@ -54,7 +54,12 @@ class _GroupPickerState extends State<GroupPicker> {
   }
 
   void _select(String g) {
-    setState(() => _selected = g);
+    setState(() {
+      _selected = g;
+      // 点了别的分组就把新建分组输入框收起来（和再点一次新建分组一致）
+      _creating = false;
+      _newCtrl.clear();
+    });
     widget.onChanged(g);
   }
 

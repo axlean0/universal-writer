@@ -118,6 +118,40 @@ class _CreateWorkDialogState extends State<CreateWorkDialog> {
                         ],
                       ),
                       const SizedBox(height: 24),
+                      // ── Cover ──
+                      const Text(
+                        '作品封面',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        _coverPreview(),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            const Text('可以上传图片并框选裁剪；不上传就用默认样式，卡片尺寸不变。',
+                                style: TextStyle(fontSize: 12, height: 1.4, color: AppColors.outline)),
+                            const SizedBox(height: 8),
+                            Wrap(spacing: 8, runSpacing: 4, children: [
+                              OutlinedButton.icon(
+                                onPressed: _pickCover,
+                                icon: const Icon(Icons.image_outlined, size: 16),
+                                label: Text(_coverBytes == null ? '选择图片' : '更换封面'),
+                              ),
+                              if (_coverBytes != null)
+                                TextButton(
+                                  onPressed: () => setState(() => _coverBytes = null),
+                                  child: const Text('移除'),
+                                ),
+                            ]),
+                          ]),
+                        ),
+                      ]),
+                      const SizedBox(height: 20),
                       // ── Name ──
                       const Text(
                         '作品名称',
@@ -165,40 +199,6 @@ class _CreateWorkDialogState extends State<CreateWorkDialog> {
                           contentPadding: EdgeInsets.all(12),
                         ),
                       ),
-                      const SizedBox(height: 20),
-                      // ── Cover ──
-                      const Text(
-                        '作品封面',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.onSurfaceVariant,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        _coverPreview(),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            const Text('可以上传图片并框选裁剪；不上传就用默认样式，卡片尺寸不变。',
-                                style: TextStyle(fontSize: 12, height: 1.4, color: AppColors.outline)),
-                            const SizedBox(height: 8),
-                            Wrap(spacing: 8, runSpacing: 4, children: [
-                              OutlinedButton.icon(
-                                onPressed: _pickCover,
-                                icon: const Icon(Icons.image_outlined, size: 16),
-                                label: Text(_coverBytes == null ? '选择图片' : '更换封面'),
-                              ),
-                              if (_coverBytes != null)
-                                TextButton(
-                                  onPressed: () => setState(() => _coverBytes = null),
-                                  child: const Text('移除'),
-                                ),
-                            ]),
-                          ]),
-                        ),
-                      ]),
                       const SizedBox(height: 20),
                       // ── Group ──
                       const Text(
