@@ -366,6 +366,34 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
     if (mounted) setState(() => _isFullscreen = fullscreen);
   }
 
+  /// 切换左侧：先清掉悬停状态，避免收起后把手直接出现。
+  void _toggleLeft() {
+    setState(() {
+      _leftEdgeHover = false;
+      _rightEdgeHover = false;
+      _topEdgeHover = false;
+    });
+    _c.toggleLeft();
+  }
+
+  void _toggleRight() {
+    setState(() {
+      _leftEdgeHover = false;
+      _rightEdgeHover = false;
+      _topEdgeHover = false;
+    });
+    _c.toggleRight();
+  }
+
+  void _toggleTop() {
+    setState(() {
+      _leftEdgeHover = false;
+      _rightEdgeHover = false;
+      _topEdgeHover = false;
+    });
+    _c.toggleTop();
+  }
+
   /// 专注模式：收起三区；再点一次恢复。
   void _toggleFocus() {
     if (_c.isFocus) {
@@ -594,7 +622,7 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
                   onReplaceAllInChapter: _replaceAllInChapter,
                   onOpenTrash: _openTrash,
                   onOpenHistory: _openHistory,
-                  onToggleCollapse: _c.toggleTop,
+                  onToggleCollapse: _toggleTop,
                 ),
               if (!_c.topVisible)
                 const SizedBox(height: 0), // 顶部收起后的展开按钮改为悬停显示（见 Stack 层）
@@ -644,39 +672,35 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
             ]),
           ),
         ]),
-        // ── 面板收起/展开把手（最上层）：线与箭头融合在分界线上 ──
-        // 面板展开时：分界线中间的箭头一直显示
+        // ── 面板收起/展开把手（最上层）──
+        // 展开时：分界线中间是一个小圆角长方形，里面是箭头，一直显示
         if (_c.leftVisible)
           Positioned(
             left: AppSpacing.sidebarWidth - 16, top: 0, bottom: 0, width: 32,
-            child: Center(
-              child: EditorEdgeHandle(
-                axis: Axis.vertical,
-                positive: false, // 向左凸：收起时面板往左走
-                fullLine: true,
-                lineOffset: 16,
-                width: 32,
-                height: 48,
-                onTap: _c.toggleLeft,
-              ),
+            child: EditorEdgeHandle(
+              axis: Axis.vertical,
+              positive: false, // 向左：收起时面板往左走
+              fullLine: true,
+              lineOffset: 16,
+              hitWidth: 32,
+              hitHeight: 48,
+              onTap: _toggleLeft,
             ),
           ),
         if (_c.rightVisible)
           Positioned(
             right: AppSpacing.sidebarWidth - 16, top: 0, bottom: 0, width: 32,
-            child: Center(
-              child: EditorEdgeHandle(
-                axis: Axis.vertical,
-                positive: true, // 向右凸：收起时面板往右走
-                fullLine: true,
-                lineOffset: 16,
-                width: 32,
-                height: 48,
-                onTap: _c.toggleRight,
-              ),
+            child: EditorEdgeHandle(
+              axis: Axis.vertical,
+              positive: true, // 向右：收起时面板往右走
+              fullLine: true,
+              lineOffset: 16,
+              hitWidth: 32,
+              hitHeight: 48,
+              onTap: _toggleRight,
             ),
           ),
-        // 面板收起后：边缘 32px 检测条里悬停才出现小箭头
+        // 收起后：边缘 32px 检测条里悬停才出现
         if (!_c.leftVisible)
           Positioned(
             left: 0, top: 0, bottom: 0, width: 32,
@@ -684,19 +708,17 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
               opaque: true,
               onEnter: (_) => setState(() => _leftEdgeHover = true),
               onExit: (_) => setState(() => _leftEdgeHover = false),
-              child: Center(
-                child: _leftEdgeHover
-                    ? EditorEdgeHandle(
-                        axis: Axis.vertical,
-                        positive: true, // 向右凸：展开时面板往右走
-                        fullLine: false,
-                        lineOffset: 0,
-                        width: 32,
-                        height: 48,
-                        onTap: _c.toggleLeft,
-                      )
-                    : const SizedBox(width: 32, height: 48),
-              ),
+              child: _leftEdgeHover
+                  ? EditorEdgeHandle(
+                      axis: Axis.vertical,
+                      positive: true, // 向右：展开时面板往右走
+                      fullLine: false,
+                      lineOffset: 0,
+                      hitWidth: 32,
+                      hitHeight: 48,
+                      onTap: _toggleLeft,
+                    )
+                  : const SizedBox.expand(),
             ),
           ),
         if (!_c.rightVisible)
@@ -706,19 +728,17 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
               opaque: true,
               onEnter: (_) => setState(() => _rightEdgeHover = true),
               onExit: (_) => setState(() => _rightEdgeHover = false),
-              child: Center(
-                child: _rightEdgeHover
-                    ? EditorEdgeHandle(
-                        axis: Axis.vertical,
-                        positive: false, // 向左凸
-                        fullLine: false,
-                        lineOffset: 32,
-                        width: 32,
-                        height: 48,
-                        onTap: _c.toggleRight,
-                      )
-                    : const SizedBox(width: 32, height: 48),
-              ),
+              child: _rightEdgeHover
+                  ? EditorEdgeHandle(
+                      axis: Axis.vertical,
+                      positive: false, // 向左：展开时面板往左走
+                      fullLine: false,
+                      lineOffset: 32,
+                      hitWidth: 32,
+                      hitHeight: 48,
+                      onTap: _toggleRight,
+                    )
+                  : const SizedBox.expand(),
             ),
           ),
         if (!_c.topVisible)
@@ -728,19 +748,17 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
               opaque: true,
               onEnter: (_) => setState(() => _topEdgeHover = true),
               onExit: (_) => setState(() => _topEdgeHover = false),
-              child: Center(
-                child: _topEdgeHover
-                    ? EditorEdgeHandle(
-                        axis: Axis.horizontal,
-                        positive: true, // 向下凸：展开时顶栏往下走
-                        fullLine: false,
-                        lineOffset: 0,
-                        width: 64,
-                        height: 24,
-                        onTap: _c.toggleTop,
-                      )
-                    : const SizedBox(width: 64, height: 24),
-              ),
+              child: _topEdgeHover
+                  ? EditorEdgeHandle(
+                      axis: Axis.horizontal,
+                      positive: true, // 向下：展开时顶栏往下走
+                      fullLine: false,
+                      lineOffset: 0,
+                      hitWidth: 64,
+                      hitHeight: 28,
+                      onTap: _toggleTop,
+                    )
+                  : const SizedBox.expand(),
             ),
           ),
       ]),
