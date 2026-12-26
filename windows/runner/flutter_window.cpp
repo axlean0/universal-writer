@@ -144,6 +144,32 @@ bool FlutterWindow::OnCreate() {
             CoTaskMemFree(id_list);
           }
           result->Success(flutter::EncodableValue(picked));
+        } else if (call.method_name() == "toggleFullscreen") {
+          // 全屏：去掉窗口边框并铺满当前显示器；再按一次恢复原样
+          HWND hwnd = GetHandle();
+          static LONG_PTR saved_style = 0;
+          static WINDOWPLACEMENT saved_placement = { sizeof(WINDOWPLACEMENT) };
+          const bool is_fullscreen = saved_style != 0;
+          if (!is_fullscreen) {
+            saved_style = GetWindowLongPtr(hwnd, GWL_STYLE);
+            GetWindowPlacement(hwnd, &saved_placement);
+            MONITORINFO mi = { sizeof(MONITORINFO) };
+            if (GetMonitorInfo(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mi)) {
+              SetWindowLongPtr(hwnd, GWL_STYLE, saved_style & ~WS_OVERLAPPEDWINDOW);
+              SetWindowPos(hwnd, HWND_TOP, mi.rcMonitor.left, mi.rcMonitor.top,
+                           mi.rcMonitor.right - mi.rcMonitor.left,
+                           mi.rcMonitor.bottom - mi.rcMonitor.top,
+                           SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+            }
+          } else {
+            SetWindowLongPtr(hwnd, GWL_STYLE, saved_style);
+            SetWindowPlacement(hwnd, &saved_placement);
+            SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER |
+                             SWP_FRAMECHANGED);
+            saved_style = 0;
+          }
+          result->Success(flutter::EncodableValue(saved_style != 0));
         } else if (call.method_name() == "openPath") {
           // 用系统默认程序打开文件（资源管理器双击等价行为）
           std::string path;

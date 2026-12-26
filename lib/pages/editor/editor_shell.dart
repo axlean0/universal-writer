@@ -8,6 +8,7 @@ import '../../models/editor_models.dart';
 import '../../data/card_repository.dart';
 import '../../data/document_commands.dart';
 import '../../data/history_store.dart';
+import '../../data/import_bridge.dart';
 import '../../data/text_search.dart';
 import '../../widgets/editor/editor_history_dialog.dart';
 import '../../widgets/editor/editor_trash_dialog.dart';
@@ -345,6 +346,26 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
     setState(() {});
   }
 
+  /// 原生全屏（去边框铺满）；不支持时给个提示，不假装成功。
+  Future<void> _toggleFullscreen() async {
+    final fullscreen = await ImportBridge.toggleFullscreen();
+    if (fullscreen == null && mounted) _toast('当前环境不支持全屏');
+  }
+
+  /// 专注模式：收起三区；再点一次恢复。
+  void _toggleFocus() {
+    if (_c.isFocus) {
+      _c.exitFocus();
+    } else {
+      _c.enterFocus();
+    }
+  }
+
+  /// Esc：在专注模式里按一下退出。
+  void _onEscape() {
+    if (_c.isFocus) _c.exitFocus();
+  }
+
   void _toast(String message) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
@@ -481,6 +502,8 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
         const SingleActivator(LogicalKeyboardKey.keyY, control: true): () => _redo(),
         const SingleActivator(LogicalKeyboardKey.keyF, control: true): () =>
             _topBarKey.currentState?.focusSearch(),
+        const SingleActivator(LogicalKeyboardKey.f11): _toggleFullscreen,
+        const SingleActivator(LogicalKeyboardKey.escape): _onEscape,
       },
       child: Focus(autofocus: true, child: _buildScaffold()),
     );
@@ -592,8 +615,8 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
                         onUndo: _undo,
                         onRedo: _redo,
                         onToggleReadOnly: _c.toggleReadOnly,
-                        onToggleFullscreen: () {},
-                        onToggleFocus: _c.enterFocus,
+                        onToggleFullscreen: _toggleFullscreen,
+                        onToggleFocus: _toggleFocus,
                         onSave: _save,
                         onToggleQuickView: _c.toggleQuickView,
                       ),
@@ -623,6 +646,32 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
           Positioned(
             right: -4, top: 0, bottom: 0,
             child: Center(child: _edgeBtn(Icons.chevron_left, _c.toggleRight)),
+          ),
+        // 专注模式下没有顶栏，给一个明显的退出入口
+        if (_c.isFocus)
+          Positioned(
+            top: 16,
+            right: 20,
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: _c.exitFocus,
+                borderRadius: BorderRadius.circular(999),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withAlpha(150),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.close, size: 14, color: Colors.white),
+                    SizedBox(width: 6),
+                    Text('退出专注（Esc）',
+                        style: TextStyle(fontSize: 12, color: Colors.white)),
+                  ]),
+                ),
+              ),
+            ),
           ),
       ]),
     );

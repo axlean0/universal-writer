@@ -49,6 +49,17 @@ class ImportBridge {
     }
   }
 
+  /// 切换全屏（原生去边框铺满）。返回切换后是否处于全屏；不支持时返回 null。
+  static Future<bool?> toggleFullscreen() async {
+    try {
+      return await _channel.invokeMethod<bool>('toggleFullscreen');
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
   /// 用系统默认程序打开一个文件（等价于在资源管理器里双击）。
   /// 失败返回 false，由调用方决定是否提示。
   static Future<bool> openPath(String path) async {

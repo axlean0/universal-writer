@@ -169,11 +169,22 @@ class EditorController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 是否处于专注模式（上下左右都收起了）。
+  bool get isFocus => !topVisible && !leftVisible && !rightVisible;
+
   /// 专注模式：三区全收起，只留中间工作区。
   void enterFocus() {
     topVisible = false;
     leftVisible = false;
     rightVisible = false;
+    notifyListeners();
+  }
+
+  /// 退出专注：三区恢复显示。
+  void exitFocus() {
+    topVisible = true;
+    leftVisible = true;
+    rightVisible = true;
     notifyListeners();
   }
 
