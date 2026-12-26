@@ -9,6 +9,7 @@ import '../data/book_index.dart';
 import '../data/io_adapter.dart';
 import '../data/cover_service.dart';
 import '../widgets/cover_crop_dialog.dart';
+import '../widgets/group_picker.dart';
 import '../data/import_bridge.dart';
 import '../data/document_store.dart';
 import '../data/demo_seed.dart';
@@ -129,7 +130,7 @@ class _BookshelfPageState extends State<BookshelfPage> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
-  Future<void> _createWork(Book draft) async {
+  Future<void> _createWork(Book draft, Uint8List? coverBytes) async {
     try {
       final created = await BookIndex.create(
         title: draft.title,
@@ -137,6 +138,10 @@ class _BookshelfPageState extends State<BookshelfPage> {
         group: draft.group,
         type: draft.type,
       );
+      // 新建时选了封面：存到新作品的文件夹里
+      if (coverBytes != null) {
+        await CoverService.save(created.dir, coverBytes);
+      }
       if (!mounted) return;
       BookIndex.invalidate();
       await _load(force: true);
@@ -271,7 +276,12 @@ class _BookshelfPageState extends State<BookshelfPage> {
     setState(() { _selectedIds.clear(); _batchMode = false; });
     await _load();
   }
-  void _showCreateDialog() => showDialog(context: context, builder: (_) => CreateWorkDialog(onCreate: _createWork));
+  void _showCreateDialog() => showDialog(
+      context: context,
+      builder: (_) => CreateWorkDialog(
+        onCreate: _createWork,
+        existingGroups: _books.map((b) => b.group).toSet().toList(),
+      ));
   void _showBookDetail(Book book) {
     showDialog(
       context: context,
@@ -299,6 +309,7 @@ class _BookshelfPageState extends State<BookshelfPage> {
         initialGroup: book.group,
         initialDescription: book.description,
         initialCoverPath: _covers[book.id],
+        existingGroups: _books.map((b) => b.group).toSet().toList(),
       ),
     );
     if (result == null) return;
@@ -755,10 +766,12 @@ class _EditBookDialog extends StatefulWidget {
   final String initialGroup;
   final String initialDescription;
   final String? initialCoverPath;
+  final List<String> existingGroups;
   const _EditBookDialog({
     required this.initialGroup,
     required this.initialDescription,
     this.initialCoverPath,
+    this.existingGroups = const [],
   });
 
   @override
@@ -879,19 +892,11 @@ class _EditBookDialogState extends State<_EditBookDialog> {
           const SizedBox(height: 18),
           const Text('作品分组', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.onSurfaceVariant)),
           const SizedBox(height: 6),
-          TextField(
-            controller: _groupCtrl,
-            style: const TextStyle(fontSize: 14),
-            decoration: const InputDecoration(hintText: '如：长篇 / 短篇 / 随笔'),
+          GroupPicker(
+            initialValue: widget.initialGroup,
+            existingGroups: widget.existingGroups,
+            onChanged: (v) => _groupCtrl.text = v,
           ),
-          const SizedBox(height: 8),
-          Wrap(spacing: 8, children: [
-            for (final g in const ['未分类', '长篇', '短篇', '随笔'])
-              ActionChip(
-                label: Text(g, style: const TextStyle(fontSize: 12)),
-                onPressed: () => setState(() => _groupCtrl.text = g),
-              ),
-          ]),
           const SizedBox(height: 18),
           const Text('作品简介', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.onSurfaceVariant)),
           const SizedBox(height: 6),

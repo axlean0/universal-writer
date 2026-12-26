@@ -1,12 +1,26 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
+import '../data/import_bridge.dart';
+import '../data/io_adapter.dart';
 import '../models/book.dart';
+import 'cover_crop_dialog.dart';
+import 'group_picker.dart';
 
 /// Dialog for creating a new work (book or article).
 class CreateWorkDialog extends StatefulWidget {
-  final Function(Book) onCreate;
+  /// 带封面的创建回调：coverBytes 为 null 表示没选封面
+  final Function(Book book, Uint8List? coverBytes) onCreate;
 
-  const CreateWorkDialog({super.key, required this.onCreate});
+  /// 书架上已有的分组，供直接点选
+  final List<String> existingGroups;
+
+  const CreateWorkDialog({
+    super.key,
+    required this.onCreate,
+    this.existingGroups = const [],
+  });
 
   @override
   State<CreateWorkDialog> createState() => _CreateWorkDialogState();
@@ -17,17 +31,15 @@ class _CreateWorkDialogState extends State<CreateWorkDialog> {
   final _titleController = TextEditingController();
   final _descriptionController = TextEditingController();
   String _selectedGroup = '未分类';
-  final _newGroupController = TextEditingController();
-  bool _showNewGroup = false;
 
-  final _groups = ['未分类', '长篇小说', '灵感随笔', '短篇集', '研究笔记'];
+  /// 新选的封面（PNG 字节，裁剪后）
+  Uint8List? _coverBytes;
   final _formKey = GlobalKey<FormState>();
 
   @override
   void dispose() {
     _titleController.dispose();
     _descriptionController.dispose();
-    _newGroupController.dispose();
     super.dispose();
   }
 
@@ -205,6 +217,40 @@ class _CreateWorkDialogState extends State<CreateWorkDialog> {
                         ),
                       ),
                       const SizedBox(height: 20),
+                      // ── Cover ──
+                      const Text(
+                        '作品封面',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        _coverPreview(),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            const Text('可以上传图片并框选裁剪；不上传就用默认样式，卡片尺寸不变。',
+                                style: TextStyle(fontSize: 12, height: 1.4, color: AppColors.outline)),
+                            const SizedBox(height: 8),
+                            Wrap(spacing: 8, runSpacing: 4, children: [
+                              OutlinedButton.icon(
+                                onPressed: _pickCover,
+                                icon: const Icon(Icons.image_outlined, size: 16),
+                                label: Text(_coverBytes == null ? '选择图片' : '更换封面'),
+                              ),
+                              if (_coverBytes != null)
+                                TextButton(
+                                  onPressed: () => setState(() => _coverBytes = null),
+                                  child: const Text('移除'),
+                                ),
+                            ]),
+                          ]),
+                        ),
+                      ]),
+                      const SizedBox(height: 20),
                       // ── Group ──
                       const Text(
                         '作品分组',
@@ -215,61 +261,7 @@ class _CreateWorkDialogState extends State<CreateWorkDialog> {
                         ),
                       ),
                       const SizedBox(height: 8),
-                      DropdownButtonFormField<String>(
-                        initialValue: _selectedGroup,
-                        decoration: const InputDecoration(
-                          contentPadding:
-                              EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                        ),
-                        items: [
-                          ..._groups.map((g) => DropdownMenuItem(
-                                value: g,
-                                child: Text(g, style: const TextStyle(fontSize: 14)),
-                              )),
-                          const DropdownMenuItem(
-                            value: '__new__',
-                            child: Row(
-                              children: [
-                                Icon(Icons.add, size: 16, color: AppColors.secondary),
-                                SizedBox(width: 8),
-                                Text('新建分组',
-                                    style: TextStyle(
-                                        fontSize: 14,
-                                        color: AppColors.secondary)),
-                              ],
-                            ),
-                          ),
-                        ],
-                        onChanged: (v) {
-                          if (v == '__new__') {
-                            setState(() {
-                              _showNewGroup = true;
-                            });
-                          } else if (v != null) {
-                            setState(() {
-                              _selectedGroup = v;
-                              _showNewGroup = false;
-                            });
-                          }
-                        },
-                      ),
-                      if (_showNewGroup) ...[
-                        const SizedBox(height: 12),
-                        TextFormField(
-                          controller: _newGroupController,
-                          maxLength: 15,
-                          decoration: const InputDecoration(
-                            hintText: '新分组名称（≤15字符）',
-                            contentPadding:
-                                EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                          ),
-                          onChanged: (v) {
-                            if (v.trim().isNotEmpty) {
-                              setState(() {});
-                            }
-                          },
-                        ),
-                      ],
+                      _groupField(),
                     ],
                   ),
                 ),
@@ -340,14 +332,61 @@ class _CreateWorkDialogState extends State<CreateWorkDialog> {
     );
   }
 
+  /// 作品分组：自由输入 + 点选已有分组。
+  Widget _groupField() {
+    return GroupPicker(
+      initialValue: _selectedGroup,
+      existingGroups: widget.existingGroups,
+      onChanged: (v) => setState(() => _selectedGroup = v.trim().isEmpty ? '未分类' : v.trim()),
+    );
+  }
+
+  Widget _coverPreview() {
+    if (_coverBytes == null) {
+      return Container(
+        width: 80,
+        height: 120,
+        decoration: BoxDecoration(
+          color: AppColors.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+          border: Border.all(color: AppColors.outlineVariant),
+        ),
+        child: const Center(
+          child: Text('默认', style: TextStyle(fontSize: 12, color: AppColors.outline)),
+        ),
+      );
+    }
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(AppRadius.lg),
+      child: Image.memory(_coverBytes!, width: 80, height: 120, fit: BoxFit.cover),
+    );
+  }
+
+  Future<void> _pickCover() async {
+    final paths = await ImportBridge.pickFiles();
+    if (paths.isEmpty || !mounted) return;
+    final bytes = await readBinaryFile(paths.first);
+    if (bytes == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('读不出这张图片')));
+      }
+      return;
+    }
+    if (!mounted) return;
+    final cropped = await showDialog<Uint8List>(
+      context: context,
+      builder: (_) => CoverCropDialog(bytes: bytes),
+    );
+    if (cropped == null || !mounted) return;
+    setState(() => _coverBytes = cropped);
+  }
+
   void _handleCreate() {
     if (!_formKey.currentState!.validate()) return;
 
     final title = _titleController.text.trim();
-    String group = _selectedGroup;
-    if (_showNewGroup && _newGroupController.text.trim().isNotEmpty) {
-      group = _newGroupController.text.trim();
-    }
+    final group = _selectedGroup.trim().isEmpty ? '未分类' : _selectedGroup.trim();
 
     final now = DateTime.now();
     final book = Book(
@@ -361,7 +400,7 @@ class _CreateWorkDialogState extends State<CreateWorkDialog> {
       lastEditedAt: now,
     );
 
-    widget.onCreate(book);
+    widget.onCreate(book, _coverBytes);
     Navigator.of(context).pop();
   }
 }
