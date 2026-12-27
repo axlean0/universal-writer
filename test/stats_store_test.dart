@@ -97,4 +97,27 @@ void main() {
     expect(StatsStore.wordsOn(DateTime.now()), 500);
     expect(StatsStore.streakDays, greaterThanOrEqualTo(1));
   });
+
+  test('按作品筛选：每日字数/时长、累计与连续都能单算', () async {
+    await StatsStore.recordTotalWords('book_001', 100);
+    await StatsStore.recordTotalWords('book_002', 300);
+    await StatsStore.addMinutes('book_001', 30);
+    await StatsStore.addMinutes('book_002', 20);
+
+    expect(StatsStore.wordsOn(DateTime.now()), 400);
+    expect(StatsStore.wordsOn(DateTime.now(), bookId: 'book_001'), 100);
+    expect(StatsStore.wordsOn(DateTime.now(), bookId: 'book_002'), 300);
+    expect(StatsStore.minutesOn(DateTime.now(), bookId: 'book_001'), 30);
+    expect(StatsStore.totalWordsFor('book_001'), 100);
+    expect(StatsStore.totalMinutesFor('book_002'), 20);
+    expect(StatsStore.streakDaysOf(bookId: 'book_002'), greaterThanOrEqualTo(1));
+    expect(StatsStore.recentWords(7, bookId: 'book_001').last.value, 100);
+    expect(StatsStore.recentMinutes(7, bookId: 'book_001').last.value, 30);
+
+    // 没有记录的作品返回 0，而不是全部
+    expect(StatsStore.totalWordsFor('missing'), 0);
+    expect(StatsStore.totalMinutesFor('missing'), 0);
+    expect(StatsStore.wordsOn(DateTime.now(), bookId: 'missing'), 0);
+    expect(StatsStore.streakDaysOf(bookId: 'missing'), 0);
+  });
 }

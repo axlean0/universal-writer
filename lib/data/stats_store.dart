@@ -147,24 +147,42 @@ class StatsStore {
       (sum, r) =>
           sum + r.days.values.fold(0, (s, d) => s + d.minutes));
 
+  /// 某部作品的历史总字数（没有记录就是 0）。
+  static int totalWordsFor(String bookId) => _books[bookId]?.totalWords ?? 0;
+
+  /// 某部作品的历史累计时长（分钟）。
+  static int totalMinutesFor(String bookId) => _books[bookId]?.days.values
+          .fold<int>(0, (s, d) => s + d.minutes) ??
+      0;
+
   /// 每部作品的总字数。
   static Map<String, int> wordsByBook() =>
       {for (final e in _books.entries) e.key: e.value.totalWords};
 
-  /// 某一天的新增字数。
-  static int wordsOn(DateTime day) =>
-      _books.values.fold(0, (s, r) => s + (r.days[dayKey(day)]?.words ?? 0));
+  static int _pick(String? bookId, int Function(BookRecord r) f) {
+    if (bookId != null) {
+      final r = _books[bookId];
+      return r == null ? 0 : f(r);
+    }
+    return _books.values.fold(0, (s, r) => s + f(r));
+  }
 
-  /// 某一天的写作时长（分钟）。
-  static int minutesOn(DateTime day) =>
-      _books.values.fold(0, (s, r) => s + (r.days[dayKey(day)]?.minutes ?? 0));
+  /// 某一天的新增字数；[bookId] 为空 = 全部作品。
+  static int wordsOn(DateTime day, {String? bookId}) =>
+      _pick(bookId, (r) => r.days[dayKey(day)]?.words ?? 0);
+
+  /// 某一天的写作时长（分钟）；[bookId] 为空 = 全部作品。
+  static int minutesOn(DateTime day, {String? bookId}) =>
+      _pick(bookId, (r) => r.days[dayKey(day)]?.minutes ?? 0);
 
   /// 从今天往回数，连续有产出（写了字或写了时长）的天数。
-  static int get streakDays {
+  /// [bookId] 为空 = 全部作品合起来算。
+  static int streakDaysOf({String? bookId}) {
     var streak = 0;
     var cursor = DateTime.now();
     for (var i = 0; i < 3650; i++) {
-      final hits = wordsOn(cursor) != 0 || minutesOn(cursor) != 0;
+      final hits =
+          wordsOn(cursor, bookId: bookId) != 0 || minutesOn(cursor, bookId: bookId) != 0;
       if (hits) {
         streak++;
       } else if (i > 0) {
@@ -176,21 +194,23 @@ class StatsStore {
     return streak;
   }
 
+  static int get streakDays => streakDaysOf();
+
   /// 最近 [days] 天的每日新增字数（按日期从早到晚）。
-  static List<MapEntry<DateTime, int>> recentWords(int days) {
+  static List<MapEntry<DateTime, int>> recentWords(int days, {String? bookId}) {
     final today = DateTime.now();
     return List.generate(days, (i) {
       final day = today.subtract(Duration(days: days - 1 - i));
-      return MapEntry(day, wordsOn(day));
+      return MapEntry(day, wordsOn(day, bookId: bookId));
     });
   }
 
   /// 最近 [days] 天的每日写作时长（分钟）。
-  static List<MapEntry<DateTime, int>> recentMinutes(int days) {
+  static List<MapEntry<DateTime, int>> recentMinutes(int days, {String? bookId}) {
     final today = DateTime.now();
     return List.generate(days, (i) {
       final day = today.subtract(Duration(days: days - 1 - i));
-      return MapEntry(day, minutesOn(day));
+      return MapEntry(day, minutesOn(day, bookId: bookId));
     });
   }
 

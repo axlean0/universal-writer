@@ -100,8 +100,9 @@ class _BookshelfPageState extends State<BookshelfPage> {
         final moved = await BookIndex.migrate();
         if (moved.isNotEmpty) debugPrint('[迁移] ${moved.join('；')}');
       }
-      await StatsStore.ensureLoaded();
       final entries = await BookIndex.scan(force: force);
+      // 统计里的总字数先和磁盘对齐，避免第一次保存把整本字数都算成「今日新增」
+      await StatsStore.syncTotals({for (final e in entries) e.book.id: e.book.wordCount});
       final trash = await BookIndex.scanTrash();
       // 封面：作品文件夹下有没有 封面.png
       final covers = <String, String>{};
