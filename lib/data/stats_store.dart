@@ -196,6 +196,35 @@ class StatsStore {
 
   static int get streakDays => streakDaysOf();
 
+  /// 最早有产出（写了字或时长）的那一天；没有任何记录返回 null。
+  /// [bookId] 为空 = 全部作品。供「历史」视图确定起点。
+  static DateTime? firstRecordDay({String? bookId}) {
+    DateTime? earliest;
+    void visit(BookRecord r) {
+      for (final e in r.days.entries) {
+        if (e.value.words == 0 && e.value.minutes == 0) continue;
+        final parts = e.key.split('-');
+        if (parts.length != 3) continue;
+        final y = int.tryParse(parts[0]);
+        final m = int.tryParse(parts[1]);
+        final d = int.tryParse(parts[2]);
+        if (y == null || m == null || d == null) continue;
+        final day = DateTime(y, m, d);
+        if (earliest == null || day.isBefore(earliest!)) earliest = day;
+      }
+    }
+
+    if (bookId != null) {
+      final r = _books[bookId];
+      if (r != null) visit(r);
+    } else {
+      for (final r in _books.values) {
+        visit(r);
+      }
+    }
+    return earliest;
+  }
+
   /// 最近 [days] 天的每日新增字数（按日期从早到晚）。
   static List<MapEntry<DateTime, int>> recentWords(int days, {String? bookId}) {
     final today = DateTime.now();

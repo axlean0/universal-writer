@@ -120,4 +120,22 @@ void main() {
     expect(StatsStore.wordsOn(DateTime.now(), bookId: 'missing'), 0);
     expect(StatsStore.streakDaysOf(bookId: 'missing'), 0);
   });
+
+  test('firstRecordDay：取最早有产出的那天，可按作品筛选', () async {
+    final file = io.joinPath(io.debugRootOverride!, StatsStore.fileName);
+    await io.writeTextFile(
+      file,
+      '{"version":1,"books":{'
+      '"b1":{"totalWords":100,"days":{"2026-11-05":{"words":10,"minutes":0},"2026-12-01":{"words":5,"minutes":3}}},'
+      '"b2":{"totalWords":50,"days":{"2026-10-01":{"words":0,"minutes":2}}}'
+      '}}',
+    );
+    StatsStore.debugReset();
+    await StatsStore.ensureLoaded();
+
+    expect(StatsStore.firstRecordDay(), DateTime(2026, 10, 1));
+    expect(StatsStore.firstRecordDay(bookId: 'b1'), DateTime(2026, 11, 5));
+    expect(StatsStore.firstRecordDay(bookId: 'b2'), DateTime(2026, 10, 1));
+    expect(StatsStore.firstRecordDay(bookId: 'missing'), isNull);
+  });
 }
