@@ -155,6 +155,8 @@ void main() {
       BookIndex.invalidate();
       await StatsStore.recordTotalWords('b1', 100);
       await StatsStore.recordTotalWords('b2', 300);
+      await StatsStore.addMinutes('b1', 20);
+      await StatsStore.addMinutes('b2', 40);
       // 先把作品列表读进缓存：widget 测试里真实文件 IO 不会自己完成，
       // 页面拿到缓存后才能在测试的假时钟里继续 _load。
       await BookIndex.scan(force: true);
@@ -168,6 +170,8 @@ void main() {
 
     expect(find.text('作品排行榜'), findsOneWidget);
     expect(find.text('共 2 部'), findsOneWidget);
+    // 未筛选时：总字数 400 + 今日新增 400
+    expect(find.text('400'), findsNWidgets(2));
 
     // 打开作品选择弹窗并选「作品A」
     await tester.tap(find.text('全部作品'));
@@ -179,6 +183,63 @@ void main() {
     expect(find.textContaining('正在查看《作品A》'), findsOneWidget);
     // 选完后下拉按钮显示当前作品
     expect(find.text('作品A'), findsWidgets);
+    // 总字数/累计时长不随筛选变化（仍为全部作品）；今日新增变为作品A的 100
+    expect(find.text('400'), findsOneWidget);
+    expect(find.text('100'), findsWidgets);
+    expect(find.text('1.0'), findsOneWidget);
+
+    // 累计时长点击切换成分钟（60 分钟）
+    await tester.tap(find.text('累计时长'));
+    await tester.pumpAndSettle();
+    expect(find.text('60'), findsOneWidget);
+    expect(find.text('分钟'), findsOneWidget);
+    // 再点回小时
+    await tester.tap(find.text('累计时长'));
+    await tester.pumpAndSettle();
+    expect(find.text('1.0'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('排行榜只显示前 5 部，卡片同高不溢出', (tester) async {
+    final tempRoot = Directory.systemTemp.createTempSync('uw_stats_top5_test_');
+    io.debugRootOverride =
+        '${tempRoot.path}${Platform.pathSeparator}UniversalWriter';
+    StatsStore.debugReset();
+    BookIndex.invalidate();
+    addTearDown(() {
+      io.debugRootOverride = null;
+      StatsStore.debugReset();
+      BookIndex.invalidate();
+      if (tempRoot.existsSync()) tempRoot.deleteSync(recursive: true);
+    });
+
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.runAsync(() async {
+      for (var i = 1; i <= 6; i++) {
+        await _writeWork('b$i', '作品$i', (7 - i) * 100);
+      }
+      await BookIndex.scan(force: true);
+      // 先把统计里的总字数对齐，避免页面加载时再写真文件（测试的假时钟里 IO 会卡住）
+      await StatsStore.syncTotals({
+        for (var i = 1; i <= 6; i++) 'b$i': (7 - i) * 100,
+      });
+    });
+
+    await tester.pumpWidget(const MaterialApp(home: StatsPage()));
+    await tester.runAsync(() async {
+      await Future.delayed(const Duration(milliseconds: 800));
+    });
+    await tester.pumpAndSettle();
+
+    expect(find.text('共 6 部'), findsOneWidget);
+    for (var i = 1; i <= 5; i++) {
+      expect(find.text('作品$i'), findsOneWidget, reason: '前 5 部应在排行榜');
+    }
+    expect(find.text('作品6'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

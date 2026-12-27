@@ -47,6 +47,9 @@ class _StatsPageState extends State<StatsPage> {
   /// 「总字数」是否展开成精确数字（点一下切换，不加交互动效）。
   bool _showExactTotalWords = false;
 
+  /// 「累计时长」是否用分钟显示（默认小时，点一下切换）。
+  bool _durationInMinutes = false;
+
   bool get _isWords => _metricIndex == 0;
 
   /// 图表里「时长」用分钟显示，更直观。
@@ -95,6 +98,10 @@ class _StatsPageState extends State<StatsPage> {
       : StatsStore.streakDaysOf(bookId: _bookFilter);
 
   int get _todayWords => StatsStore.wordsOn(DateTime.now(), bookId: _bookFilter);
+
+  /// 顶部两张「总」卡永远统计所有作品，不随作品筛选变化。
+  int get _allTotalWords => StatsStore.totalWords;
+  int get _allTotalMinutes => StatsStore.totalMinutes;
 
   bool get _hasHistory => _totalWords > 0 || _totalMinutes > 0;
 
@@ -316,17 +323,24 @@ class _StatsPageState extends State<StatsPage> {
                       const SizedBox(height: 24),
                       LayoutBuilder(builder: (ctx, constraints) {
                         if (constraints.maxWidth > 800) {
+                          // 两张卡片同高（320），热力图按卡片高度/宽度铺满
                           return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            SizedBox(width: 320, child: _buildHeatmap()),
+                            SizedBox(
+                              width: 384,
+                              height: 340,
+                              child: _buildHeatmap(fillHeight: true),
+                            ),
                             const SizedBox(width: 24),
-                            Expanded(child: _buildRankings()),
+                            Expanded(
+                              child: SizedBox(height: 340, child: _buildRankings()),
+                            ),
                           ]);
                         }
                         return Column(children: [
                           Align(
                             alignment: Alignment.centerLeft,
                             child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 320),
+                              constraints: const BoxConstraints(maxWidth: 384),
                               child: _buildHeatmap(),
                             ),
                           ),
@@ -374,14 +388,19 @@ class _StatsPageState extends State<StatsPage> {
     final cards = [
       (
         '总字数',
-        _showExactTotalWords ? '$_totalWords' : _formatCount(_totalWords),
+        _showExactTotalWords ? '$_allTotalWords' : _formatCount(_allTotalWords),
         '字',
         Icons.text_fields
       ),
       ('总作品数', '${_books.length}', '部', Icons.menu_book),
       ('今日新增', _formatCount(_todayWords), '字', Icons.today),
       ('连续创作天数', '$_streak', '天', Icons.whatshot),
-      ('累计时长', _formatHours(_totalMinutes), '小时', Icons.timer),
+      (
+        '累计时长',
+        _durationInMinutes ? '$_allTotalMinutes' : _formatHours(_allTotalMinutes),
+        _durationInMinutes ? '分钟' : '小时',
+        Icons.timer
+      ),
     ];
     return LayoutBuilder(builder: (context, constraints) {
       final width = constraints.maxWidth;
@@ -431,11 +450,17 @@ class _StatsPageState extends State<StatsPage> {
                 ]),
               ]),
         );
-        // 「总字数」点一下切换精确数字；按作者要求不加悬停/点击动效
+        // 「总字数」「累计时长」点一下切换显示方式；按作者要求不加悬停/点击动效
+        VoidCallback? onTap;
         if (i == 0) {
+          onTap = () => setState(() => _showExactTotalWords = !_showExactTotalWords);
+        } else if (i == 4) {
+          onTap = () => setState(() => _durationInMinutes = !_durationInMinutes);
+        }
+        if (onTap != null) {
           return GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTap: () => setState(() => _showExactTotalWords = !_showExactTotalWords),
+            onTap: onTap,
             child: card,
           );
         }
@@ -624,14 +649,12 @@ class _StatsPageState extends State<StatsPage> {
     final total = values.fold<double>(0, (s, v) => s + v);
     const periodNames = ['今日', '本周', '本月', '今年', '历史'];
     final periodName = periodNames[_timeIndex];
-    final String summary;
-    if (peak <= 0) {
-      summary = '$periodName还没有记录';
-    } else if (values.length == 1) {
-      summary = '$periodName：${_formatBucketValue(total)} $_trendUnit';
-    } else {
-      summary = '$periodName峰值 ${_formatBucketValue(peak)} $_trendUnit · 合计 ${_formatBucketValue(total)} $_trendUnit';
-    }
+    final hasData = peak > 0;
+    final summary = !hasData
+        ? ''
+        : (values.length == 1
+            ? '$periodName：${_formatBucketValue(total)} $_trendUnit'
+            : '$periodName峰值 ${_formatBucketValue(peak)} $_trendUnit · 合计 ${_formatBucketValue(total)} $_trendUnit');
     final labels = _bucketLabels;
     final normalized = _normalized(values);
     return Container(
@@ -652,23 +675,30 @@ class _StatsPageState extends State<StatsPage> {
             Text(_dateRange, style: const TextStyle(fontSize: 12, color: AppColors.onSurfaceVariant)),
           ],
         ),
-        const SizedBox(height: 6),
-        Text(summary, style: const TextStyle(fontSize: 12, color: AppColors.onSurfaceVariant)),
+        if (hasData) ...[
+          const SizedBox(height: 6),
+          Text(summary, style: const TextStyle(fontSize: 12, color: AppColors.onSurfaceVariant)),
+        ],
         const SizedBox(height: 16),
         SizedBox(
-          height: 210,
-          child: LayoutBuilder(builder: (ctx, chartConstraints) {
-            final maxLabels = chartConstraints.maxWidth < 420 ? 3 : 5;
-            return CustomPaint(
-              painter: _TrendChartPainter(
-                data: normalized,
-                maxLabel: _formatBucketValue(peak),
-                labels: labels,
-                labelIndexes: _labelIndexes(labels.length, maxLabels: maxLabels),
-              ),
-              size: const Size(double.infinity, 210),
-            );
-          }),
+          height: 220,
+          child: !hasData
+              ? Center(
+                  child: Text('$periodName还没有记录',
+                      style: const TextStyle(fontSize: 13, color: AppColors.outline)),
+                )
+              : LayoutBuilder(builder: (ctx, chartConstraints) {
+                  final maxLabels = chartConstraints.maxWidth < 420 ? 3 : 5;
+                  return CustomPaint(
+                    painter: _TrendChartPainter(
+                      data: normalized,
+                      maxLabel: _formatBucketValue(peak),
+                      labels: labels,
+                      labelIndexes: _labelIndexes(labels.length, maxLabels: maxLabels),
+                    ),
+                    size: const Size(double.infinity, 220),
+                  );
+                }),
         ),
       ]),
     );
@@ -703,19 +733,17 @@ class _StatsPageState extends State<StatsPage> {
     return AppColors.secondary.withAlpha(55);
   }
 
-  Widget _heatBox(_HeatCell c, int maxValue, double cell, double gap) {
-    final margin = EdgeInsets.only(right: gap, bottom: gap);
+  Widget _heatBox(_HeatCell c, int maxValue, double cellW, double cellH) {
     if (c.future) {
-      // 未来日期占位：保持和过去格子一样的尺寸/间距，格子才不会被挤歪
-      return Container(width: cell, height: cell, margin: margin);
+      // 未来日期占位：保持和过去格子一样的尺寸，格子才不会被挤歪
+      return SizedBox(width: cellW, height: cellH);
     }
     return Tooltip(
       message: '${c.day.month}/${c.day.day} · ${c.value} $_trendUnit',
       waitDuration: const Duration(milliseconds: 250),
       child: Container(
-        width: cell,
-        height: cell,
-        margin: margin,
+        width: cellW,
+        height: cellH,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(3),
           color: _heatColor(c.value, maxValue),
@@ -724,9 +752,36 @@ class _StatsPageState extends State<StatsPage> {
     );
   }
 
-  Widget _buildHeatmap() {
+  Widget _buildHeatmap({bool fillHeight = false}) {
     final cells = _heatCells();
     final maxValue = cells.fold<int>(0, (m, c) => c.value > m ? c.value : m);
+
+    final grid = LayoutBuilder(builder: (ctx, constraints) {
+      const gap = 4.0;
+      final cellW = ((constraints.maxWidth - gap * (_heatWeeks - 1)) / _heatWeeks)
+          .clamp(12.0, 40.0);
+      final cellH = constraints.maxHeight.isFinite
+          ? ((constraints.maxHeight - gap * 6) / 7).clamp(12.0, 40.0)
+          : cellW;
+      return SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (var w = 0; w < _heatWeeks; w++) ...[
+              if (w > 0) SizedBox(width: gap),
+              Column(children: [
+                for (var d = 0; d < 7; d++) ...[
+                  if (d > 0) SizedBox(height: gap),
+                  _heatBox(cells[w * 7 + d], maxValue, cellW, cellH),
+                ],
+              ]),
+            ],
+          ],
+        ),
+      );
+    });
+
     return Container(
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
@@ -760,27 +815,8 @@ class _StatsPageState extends State<StatsPage> {
           ],
         ),
         const SizedBox(height: 16),
-        // 格子按卡片宽度均分，把模块填满；窄窗口横向可滚动
-        LayoutBuilder(builder: (ctx, constraints) {
-          const gap = 4.0;
-          final cell = ((constraints.maxWidth - gap * (_heatWeeks - 1)) / _heatWeeks)
-              .clamp(12.0, 40.0);
-          return SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (var w = 0; w < _heatWeeks; w++)
-                  Column(
-                    children: [
-                      for (var d = 0; d < 7; d++)
-                        _heatBox(cells[w * 7 + d], maxValue, cell, gap),
-                    ],
-                  ),
-              ],
-            ),
-          );
-        }),
+        // 宽屏：按卡片高度把格子铺满；窄屏：按宽度自然排布
+        if (fillHeight) Expanded(child: grid) else grid,
       ]),
     );
   }
@@ -905,7 +941,7 @@ class _TrendChartPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final w = size.width;
     final h = size.height;
-    const padL = 44.0, padR = 12.0, padT = 12.0, padB = 24.0;
+    const padL = 40.0, padR = 16.0, padT = 22.0, padB = 22.0;
     final ch = h - padT - padB;
     final n = data.length;
     if (n == 0) return;
@@ -915,103 +951,150 @@ class _TrendChartPainter extends CustomPainter {
         : padL + (w - padL - padR) * i / (n - 1);
     double yFor(double v) => padT + ch * (1 - v.clamp(0.0, 1.0));
 
-    // 网格线
-    for (int i = 0; i <= 4; i++) {
-      final y = padT + ch * i / 4;
-      canvas.drawLine(Offset(padL, y), Offset(w - padR, y),
-          Paint()..color = AppColors.outlineVariant.withAlpha(30)..strokeWidth = 0.5);
+    // 只保留三条很淡的参考线（顶部 / 中间 / 底部），画面更干净
+    for (final f in const [1.0, 0.5, 0.0]) {
+      final y = padT + ch * (1 - f);
+      canvas.drawLine(
+        Offset(padL, y),
+        Offset(w - padR, y),
+        Paint()
+          ..color = AppColors.outlineVariant.withAlpha(f == 0.0 ? 50 : 22)
+          ..strokeWidth = f == 0.0 ? 0.8 : 0.6,
+      );
     }
 
+    // 纵轴：只标 0 和峰值，小而淡
     void drawYLabel(String text, double y) {
       final tp = TextPainter(
         text: TextSpan(
           text: text,
-          style: const TextStyle(fontSize: 10, color: AppColors.onSurfaceVariant),
+          style: TextStyle(
+            fontSize: 10,
+            color: AppColors.onSurfaceVariant.withAlpha(170),
+          ),
         ),
         textDirection: TextDirection.ltr,
       )..layout();
-      tp.paint(canvas, Offset(padL - 8 - tp.width, (y - tp.height / 2).clamp(0.0, h - tp.height)));
+      tp.paint(
+          canvas,
+          Offset((padL - 8 - tp.width).clamp(0.0, double.infinity),
+              (y - tp.height / 2).clamp(0.0, h - tp.height)));
     }
 
     drawYLabel('0', padT + ch);
     if (maxLabel != '0') drawYLabel(maxLabel, padT);
 
+    final areaShader = LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: [
+        AppColors.secondary.withAlpha(32),
+        AppColors.secondary.withAlpha(0),
+      ],
+    ).createShader(Rect.fromLTWH(0, padT, w, ch));
+
+    final linePaint = Paint()
+      ..color = AppColors.secondary
+      ..strokeWidth = 2.4
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    void dot(Offset p, {bool peak = false}) {
+      final r = peak ? 4.4 : 3.2;
+      canvas.drawCircle(p, r, Paint()..color = Colors.white);
+      canvas.drawCircle(
+        p,
+        r,
+        Paint()
+          ..color = AppColors.secondary
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = peak ? 2.0 : 1.6,
+      );
+      if (peak) {
+        canvas.drawCircle(p, 1.6, Paint()..color = AppColors.secondary);
+      }
+    }
+
+    Offset? peakPoint;
     if (n == 1) {
-      // 只有一个数据点（例如凌晨 0 点的日视图、月初的周视图）：
-      // 同样用折线风格（水平线 + 圆点），不单独画柱状图
+      // 只有一个数据点时也用折线风格（水平线 + 圆点），不画柱子
       final y = yFor(data[0]);
-      final areaPath = Path()
+      final area = Path()
         ..moveTo(padL, padT + ch)
         ..lineTo(padL, y)
         ..lineTo(w - padR, y)
         ..lineTo(w - padR, padT + ch)
         ..close();
-      final gradient = LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [AppColors.primaryContainer.withAlpha(40), AppColors.primaryContainer.withAlpha(0)],
-      );
-      canvas.drawPath(areaPath,
-          Paint()..shader = gradient.createShader(Rect.fromLTWH(0, padT, w, ch)));
-      canvas.drawLine(
-          Offset(padL, y),
-          Offset(w - padR, y),
-          Paint()
-            ..color = AppColors.secondary
-            ..strokeWidth = 2
-            ..strokeCap = StrokeCap.round);
-      final x = xFor(0);
-      canvas.drawCircle(Offset(x, y), 3, Paint()..color = Colors.white);
-      canvas.drawCircle(Offset(x, y), 3,
-          Paint()..color = AppColors.secondary..style = PaintingStyle.stroke..strokeWidth = 1.5);
+      canvas.drawPath(area, Paint()..shader = areaShader);
+      canvas.drawLine(Offset(padL, y), Offset(w - padR, y), linePaint);
+      final center = Offset(xFor(0), y);
+      dot(center, peak: data[0] > 0);
+      if (data[0] > 0) peakPoint = center;
     } else {
       final points = [for (var i = 0; i < n; i++) Offset(xFor(i), yFor(data[i]))];
 
-      // 面积填充
-      final areaPath = Path()..moveTo(points.first.dx, padT + ch);
+      // 面积
+      final area = Path()..moveTo(points.first.dx, padT + ch);
       for (final p in points) {
-        areaPath.lineTo(p.dx, p.dy);
+        area.lineTo(p.dx, p.dy);
       }
-      areaPath
+      area
         ..lineTo(points.last.dx, padT + ch)
         ..close();
-      final gradient = LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [AppColors.primaryContainer.withAlpha(40), AppColors.primaryContainer.withAlpha(0)],
-      );
-      canvas.drawPath(areaPath, Paint()..shader = gradient.createShader(Rect.fromLTWH(0, padT, w, ch)));
+      canvas.drawPath(area, Paint()..shader = areaShader);
 
       // 折线：点少时平滑，点多时直接连线
-      final linePath = Path()..moveTo(points.first.dx, points.first.dy);
+      final line = Path()..moveTo(points.first.dx, points.first.dy);
       if (n <= 12) {
         final cw = points[1].dx - points[0].dx;
-        for (int i = 0; i < points.length - 1; i++) {
+        for (var i = 0; i < points.length - 1; i++) {
           final cp1 = Offset(points[i].dx + cw / 3, points[i].dy);
           final cp2 = Offset(points[i + 1].dx - cw / 3, points[i + 1].dy);
-          linePath.cubicTo(cp1.dx, cp1.dy, cp2.dx, cp2.dy, points[i + 1].dx, points[i + 1].dy);
+          line.cubicTo(cp1.dx, cp1.dy, cp2.dx, cp2.dy, points[i + 1].dx, points[i + 1].dy);
         }
       } else {
         for (final p in points.skip(1)) {
-          linePath.lineTo(p.dx, p.dy);
+          line.lineTo(p.dx, p.dy);
         }
       }
-      canvas.drawPath(
-          linePath,
-          Paint()
-            ..color = AppColors.secondary
-            ..strokeWidth = 2
-            ..style = PaintingStyle.stroke
-            ..strokeCap = StrokeCap.round);
+      canvas.drawPath(line, linePaint);
 
-      // 数据点（点太多时省掉，避免糊成一团）
-      if (n <= 14) {
-        for (final p in points) {
-          canvas.drawCircle(p, 3, Paint()..color = Colors.white);
-          canvas.drawCircle(p, 3,
-              Paint()..color = AppColors.secondary..style = PaintingStyle.stroke..strokeWidth = 1.5);
+      // 峰值点
+      var peakValue = 0.0;
+      var peakIndex = 0;
+      for (var i = 0; i < n; i++) {
+        if (data[i] > peakValue) {
+          peakValue = data[i];
+          peakIndex = i;
         }
       }
+      if (n <= 14) {
+        for (var i = 0; i < n; i++) {
+          dot(points[i], peak: i == peakIndex && peakValue > 0);
+        }
+      } else if (peakValue > 0) {
+        dot(points[peakIndex], peak: true);
+      }
+      if (peakValue > 0) peakPoint = points[peakIndex];
+    }
+
+    // 峰值数值标签（放在峰值点上方）
+    if (peakPoint != null && maxLabel != '0') {
+      final tp = TextPainter(
+        text: TextSpan(
+          text: maxLabel,
+          style: const TextStyle(
+            fontSize: 10,
+            fontWeight: FontWeight.w700,
+            color: AppColors.primary,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      final lx = (peakPoint.dx - tp.width / 2).clamp(0.0, w - tp.width);
+      final ly = (peakPoint.dy - tp.height - 8).clamp(2.0, h - tp.height);
+      tp.paint(canvas, Offset(lx, ly));
     }
 
     // 横轴标签（自动抽稀）
@@ -1020,7 +1103,10 @@ class _TrendChartPainter extends CustomPainter {
       final tp = TextPainter(
         text: TextSpan(
           text: labels[idx],
-          style: const TextStyle(fontSize: 10, color: AppColors.onSurfaceVariant),
+          style: TextStyle(
+            fontSize: 10,
+            color: AppColors.onSurfaceVariant.withAlpha(170),
+          ),
         ),
         textDirection: TextDirection.ltr,
       )..layout();
