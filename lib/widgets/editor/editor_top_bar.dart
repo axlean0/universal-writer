@@ -81,8 +81,10 @@ class EditorTopBarState extends State<EditorTopBar> {
   /// 搜索框和面板共用的点击组（避免点面板被当成点外面）
   final Object _searchGroup = Object();
 
-  /// 卷/章选择列表是否展开
-  bool _scopeListOpen = false;
+  /// 「当前卷 / 当前章」下拉菜单是否打开（打开时不让 TapRegion 把面板关掉）
+  bool _scopeMenuOpen = false;
+  final GlobalKey _scopeVolumeKey = GlobalKey();
+  final GlobalKey _scopeChapterKey = GlobalKey();
 
   @override
   void initState() {
@@ -109,57 +111,40 @@ class EditorTopBarState extends State<EditorTopBar> {
     setState(() => _panelOpen = false);
   }
 
-  /// 窗口够宽才显示文字标签
-  bool _wide = true;
-
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(builder: (context, constraints) {
-      _wide = constraints.maxWidth > 720;
-      return TapRegion(
+    return TapRegion(
       groupId: _searchGroup,
-      onTapOutside: (_) => _close(),
+      onTapOutside: (_) {
+        // 正在看「当前卷/当前章」下拉菜单时不关面板，避免点菜单项把面板收起
+        if (_scopeMenuOpen) return;
+        _close();
+      },
       child: Container(
-      decoration: BoxDecoration(color: AppColors.background.withAlpha(204),
-        border: const Border(bottom: BorderSide(color: AppColors.outlineVariant, width: 0.5))),
-      child: Stack(clipBehavior: Clip.none, children: [
-        SafeArea(bottom: false, child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        child: Row(children: [
-          // 顶栏收起按钮：回到搜索框前面，就是一个向上的箭头（作者要求回退）
-          if (widget.onToggleCollapse != null)
-            Padding(padding: const EdgeInsets.only(right: 12),
-              child: InkWell(onTap: widget.onToggleCollapse, borderRadius: BorderRadius.circular(4),
-                child: const Padding(padding: EdgeInsets.all(4),
-                    child: Icon(Icons.expand_less, size: 18, color: AppColors.onSurfaceVariant)))),
-          Expanded(child: _buildSearch()),
-          const SizedBox(width: AppSpacing.stackMd),
-          Container(
-            padding: const EdgeInsets.all(3),
-            decoration: BoxDecoration(
-              color: AppColors.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(999),
-            ),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              // 窄窗口只显示图标，宽窗口带文字
-              _modeChip(_wide ? '查找' : '', !_findReplaceMode,
-                  icon: Icons.search),
-              _modeChip(_wide ? '替换' : '', _findReplaceMode,
-                  icon: Icons.find_replace),
+        decoration: BoxDecoration(color: AppColors.background.withAlpha(204),
+          border: const Border(bottom: BorderSide(color: AppColors.outlineVariant, width: 0.5))),
+        child: Stack(clipBehavior: Clip.none, children: [
+          SafeArea(bottom: false, child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Row(children: [
+              // 顶栏收起按钮：回到搜索框前面，就是一个向上的箭头（作者要求回退）
+              if (widget.onToggleCollapse != null)
+                Padding(padding: const EdgeInsets.only(right: 12),
+                  child: InkWell(onTap: widget.onToggleCollapse, borderRadius: BorderRadius.circular(4),
+                    child: const Padding(padding: EdgeInsets.all(4),
+                        child: Icon(Icons.expand_less, size: 18, color: AppColors.onSurfaceVariant)))),
+              Expanded(child: _buildSearch()),
+              const SizedBox(width: AppSpacing.stackMd),
+              _iconBtn(Icons.delete_outline, '回收站', widget.onOpenTrash),
+              const SizedBox(width: 4),
+              _iconBtn(Icons.history, '历史', widget.onOpenHistory),
+              const SizedBox(width: 4),
+              _iconBtn(Icons.more_vert, '更多', null),
             ]),
-          ),
-          const SizedBox(width: AppSpacing.stackMd),
-          _iconBtn(Icons.delete_outline, '回收站', widget.onOpenTrash),
-          const SizedBox(width: 4),
-          _iconBtn(Icons.history, '历史', widget.onOpenHistory),
-          const SizedBox(width: 4),
-          _iconBtn(Icons.more_vert, '更多', null),
+          )),
         ]),
-      )),
-      ]),
       ),
-      );
-    });
+    );
   }
 
   Widget _buildSearch() {
@@ -190,7 +175,7 @@ class EditorTopBarState extends State<EditorTopBar> {
                   style: const TextStyle(fontSize: 15, color: AppColors.onSurface),
                   decoration: InputDecoration(
                     // 提示只在鼠标移到搜索框上时显示（作者要求）
-                    hintText: _hoverSearch ? '查找并定位（Ctrl+F）' : null,
+                    hintText: _hoverSearch ? '查找并替换' : null,
                     hintStyle: const TextStyle(fontSize: 15, color: AppColors.outline),
                     border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none,
                     filled: false, isDense: true, contentPadding: const EdgeInsets.symmetric(vertical: 8),
@@ -215,31 +200,42 @@ class EditorTopBarState extends State<EditorTopBar> {
           border: Border.all(color: AppColors.outlineVariant),
           boxShadow: [BoxShadow(color: Colors.black.withAlpha(12), blurRadius: 40, offset: const Offset(0, 10))]),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          // 搜索范围
+          // 搜索范围 + 最右侧的 查找/替换 切换
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
-            child: Wrap(
-              spacing: 6,
-              runSpacing: 4,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                const Text('范围', style: TextStyle(fontSize: 12, color: AppColors.outline)),
-                _scopeChip('整部作品', SearchScope.work),
-                _scopeChip('当前卷', SearchScope.volume),
-                _scopeChip('当前章', SearchScope.chapter),
-                if (widget.searchScope != SearchScope.work) _scopeTargetChip(),
-                if (hasQuery)
-                  Text(
-                    widget.searchTruncated > 0
-                        ? '${hits.length} 条（另有 ${widget.searchTruncated} 条未显示）'
-                        : '${hits.length} 条',
-                    style: const TextStyle(fontSize: 12, color: AppColors.outline),
-                  ),
-              ],
-            ),
+            child: Row(children: [
+              Expanded(
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    const Text('范围', style: TextStyle(fontSize: 12, color: AppColors.outline)),
+                    _scopeChip('整部作品', SearchScope.work),
+                    _scopeDropdownChip(
+                      label: _volumeChipLabel,
+                      scope: SearchScope.volume,
+                      chipKey: _scopeVolumeKey,
+                    ),
+                    _scopeDropdownChip(
+                      label: _chapterChipLabel,
+                      scope: SearchScope.chapter,
+                      chipKey: _scopeChapterKey,
+                    ),
+                    if (hasQuery)
+                      Text(
+                        widget.searchTruncated > 0
+                            ? '${hits.length} 条（另有 ${widget.searchTruncated} 条未显示）'
+                            : '${hits.length} 条',
+                        style: const TextStyle(fontSize: 12, color: AppColors.outline),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              _modeSwitcher(),
+            ]),
           ),
-          if (widget.searchScope != SearchScope.work && _scopeListOpen)
-            _buildScopePicker(),
           const Divider(height: 1, color: AppColors.outlineVariant),
           Flexible(
             child: !hasQuery
@@ -374,113 +370,162 @@ class EditorTopBarState extends State<EditorTopBar> {
     );
   }
 
-  /// 卷范围选卷；章范围选「哪一卷的哪一章」，默认都是当前。
-  /// 当前选中的范围目标显示文字。
-  String get _scopeTargetLabel {
-    if (widget.searchScope == SearchScope.volume) {
-      final id = widget.scopeVolumeId;
-      if (id == null) return '当前卷';
+  /// 卷范围当前选中的卷（没选就显示「当前卷」）。
+  String get _volumeChipLabel {
+    if (widget.searchScope == SearchScope.volume && widget.scopeVolumeId != null) {
       for (final v in widget.volumes) {
-        if (v.id == id) return v.title;
+        if (v.id == widget.scopeVolumeId) return v.title;
       }
-      return '当前卷';
     }
-    final id = widget.scopeChapterId;
-    if (id == null) return '当前章';
-    for (final v in widget.volumes) {
-      for (final c in v.chapters) {
-        if (c.id == id) return c.title;
+    return '当前卷';
+  }
+
+  /// 章范围当前选中的章（没选就显示「当前章」）。
+  String get _chapterChipLabel {
+    if (widget.searchScope == SearchScope.chapter && widget.scopeChapterId != null) {
+      for (final v in widget.volumes) {
+        for (final c in v.chapters) {
+          if (c.id == widget.scopeChapterId) return c.title;
+        }
       }
     }
     return '当前章';
   }
 
-  /// 范围目标按钮：点开在面板里展开列表。
-  Widget _scopeTargetChip() {
+  /// 「当前卷 / 当前章」按钮：点它直接弹下拉菜单选具体卷/章（不再在旁边多出选择器）。
+  Widget _scopeDropdownChip({
+    required String label,
+    required SearchScope scope,
+    required GlobalKey chipKey,
+  }) {
+    final active = widget.searchScope == scope;
     return GestureDetector(
-      onTap: () => setState(() => _scopeListOpen = !_scopeListOpen),
+      key: chipKey,
+      onTap: () {
+        if (widget.searchScope != scope) widget.onScopeChanged(scope);
+        _openScopeMenu(scope);
+      },
       child: Container(
-        height: 24,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
+        padding: const EdgeInsets.fromLTRB(10, 4, 6, 4),
         decoration: BoxDecoration(
-          color: AppColors.surfaceContainerLow,
+          color: active ? AppColors.primary : AppColors.surfaceContainerLow,
           borderRadius: BorderRadius.circular(999),
         ),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 140),
-            child: Text(_scopeTargetLabel,
+            child: Text(label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 12, color: AppColors.onSurfaceVariant)),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: active ? Colors.white : AppColors.onSurfaceVariant,
+                )),
           ),
-          const Icon(Icons.arrow_drop_down, size: 16, color: AppColors.outline),
+          Icon(Icons.arrow_drop_down, size: 16,
+              color: active ? Colors.white : AppColors.outline),
         ]),
       ),
     );
   }
 
-  /// 卷 / 章 列表：内嵌在面板里，不用下拉菜单（避免被浮层盖住）。
-  Widget _buildScopePicker() {
-    final isVolume = widget.searchScope == SearchScope.volume;
-    final rows = <Widget>[];
+  /// 在「当前卷/当前章」按钮下方弹出菜单选择。
+  Future<void> _openScopeMenu(SearchScope scope) async {
+    final chipContext =
+        (scope == SearchScope.volume ? _scopeVolumeKey : _scopeChapterKey).currentContext;
+    final box = chipContext?.findRenderObject();
+    final overlayBox = Overlay.of(context).context.findRenderObject();
+    if (box is! RenderBox || overlayBox is! RenderBox) return;
 
-    Widget item(String label, bool selected, VoidCallback onTap,
-        {bool header = false, bool indent = false}) {
-      return InkWell(
-        onTap: header
-            ? null
-            : () {
-                setState(() => _scopeListOpen = false);
-                onTap();
-              },
-        child: Container(
-          width: double.infinity,
-          padding: EdgeInsets.fromLTRB(indent ? 26 : 14, header ? 8 : 7, 14, 7),
-          color: selected ? AppColors.secondaryContainer.withAlpha(50) : null,
-          child: Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: header ? 11 : 13,
-              height: 1.3,
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-              color: header
-                  ? AppColors.outline
-                  : (selected ? AppColors.primary : AppColors.onSurfaceVariant),
+    final topLeft = box.localToGlobal(Offset.zero, ancestor: overlayBox);
+    final position = RelativeRect.fromLTRB(
+      topLeft.dx,
+      topLeft.dy + box.size.height + 2,
+      overlayBox.size.width - topLeft.dx - box.size.width,
+      overlayBox.size.height - topLeft.dy - box.size.height,
+    );
+
+    final isVolume = scope == SearchScope.volume;
+
+    PopupMenuItem<String> item(String value, String label, bool selected) {
+      return PopupMenuItem<String>(
+        value: value,
+        height: 36,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: Row(children: [
+          SizedBox(
+            width: 18,
+            child: selected
+                ? const Icon(Icons.check, size: 16, color: AppColors.primary)
+                : null,
+          ),
+          const SizedBox(width: 4),
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                color: selected ? AppColors.primary : AppColors.onSurfaceVariant,
+              ),
             ),
           ),
-        ),
+        ]),
       );
     }
 
+    PopupMenuItem<String> header(String label) {
+      return PopupMenuItem<String>(
+        enabled: false,
+        height: 28,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: Text(label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 11, color: AppColors.outline)),
+      );
+    }
+
+    final items = <PopupMenuEntry<String>>[];
     if (isVolume) {
-      rows.add(item('当前卷', widget.scopeVolumeId == null,
-          () => widget.onScopeVolumeChanged(null)));
+      items.add(item('__current__', '当前卷', widget.scopeVolumeId == null));
       for (final v in widget.volumes) {
-        rows.add(item(v.title, widget.scopeVolumeId == v.id,
-            () => widget.onScopeVolumeChanged(v.id)));
+        items.add(item('v:${v.id}', v.title, widget.scopeVolumeId == v.id));
       }
     } else {
-      rows.add(item('当前章', widget.scopeChapterId == null,
-          () => widget.onScopeChapterChanged(null)));
+      items.add(item('__current__', '当前章', widget.scopeChapterId == null));
       for (final v in widget.volumes) {
-        rows.add(item(v.title, false, () {}, header: true));
+        items.add(header(v.title));
         for (final c in v.chapters) {
-          rows.add(item(c.title, widget.scopeChapterId == c.id,
-              () => widget.onScopeChapterChanged(c.id), indent: true));
+          items.add(item('c:${c.id}', c.title, widget.scopeChapterId == c.id));
         }
       }
     }
 
-    return Container(
-      constraints: const BoxConstraints(maxHeight: 168),
-      decoration: const BoxDecoration(
-        border: Border(top: BorderSide(color: AppColors.outlineVariant)),
-      ),
-      child: ListView(padding: EdgeInsets.zero, children: rows),
-    );
+    _scopeMenuOpen = true;
+    String? picked;
+    try {
+      picked = await showMenu<String>(
+        context: context,
+        position: position,
+        items: items,
+        color: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.lg)),
+        constraints: const BoxConstraints(minWidth: 180, maxWidth: 300, maxHeight: 320),
+      );
+    } finally {
+      _scopeMenuOpen = false;
+    }
+    if (picked == null || !mounted) return;
+    if (isVolume) {
+      widget.onScopeVolumeChanged(
+          picked == '__current__' ? null : picked.substring(2));
+    } else {
+      widget.onScopeChapterChanged(
+          picked == '__current__' ? null : picked.substring(2));
+    }
   }
   Widget _scopeChip(String label, SearchScope scope) {
     final active = widget.searchScope == scope;
@@ -524,24 +569,40 @@ class EditorTopBarState extends State<EditorTopBar> {
       IconButton(onPressed: onTap, icon: Icon(icon, size: 22), splashRadius: 20,
           color: AppColors.onSurfaceVariant, tooltip: tooltip);
 
-  Widget _modeChip(String label, bool active, {IconData? icon}) => GestureDetector(
-    onTap: () => setState(() => _findReplaceMode = !(label == '查找')),
-    child: Container(
-      padding: EdgeInsets.symmetric(horizontal: label.isEmpty ? 10 : 16, vertical: 6),
+  /// 面板里「查找 / 替换」切换（放在范围那一栏的最右侧）。
+  Widget _modeSwitcher() {
+    return Container(
+      padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
-        color: active ? Colors.white : Colors.transparent,
+        color: AppColors.surfaceContainerLow,
         borderRadius: BorderRadius.circular(999),
-        boxShadow: active
-            ? [BoxShadow(color: Colors.black.withAlpha(10), blurRadius: 4, offset: const Offset(0, 1))]
-            : null,
       ),
-      child: icon != null && label.isEmpty
-          ? Icon(icon, size: 16,
-              color: active ? AppColors.onSurface : AppColors.onSurfaceVariant)
-          : Text(label,
-              style: TextStyle(fontSize: 13,
-                  fontWeight: active ? FontWeight.w600 : FontWeight.w400,
-                  color: active ? AppColors.onSurface : AppColors.onSurfaceVariant)),
-    ),
-  );
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        _modePill('查找', !_findReplaceMode, () => setState(() => _findReplaceMode = false)),
+        _modePill('替换', _findReplaceMode, () => setState(() => _findReplaceMode = true)),
+      ]),
+    );
+  }
+
+  Widget _modePill(String label, bool active, VoidCallback onTap) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: active ? Colors.white : Colors.transparent,
+          borderRadius: BorderRadius.circular(999),
+          boxShadow: active
+              ? [BoxShadow(color: Colors.black.withAlpha(10), blurRadius: 4, offset: const Offset(0, 1))]
+              : null,
+        ),
+        child: Text(label,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+              color: active ? AppColors.onSurface : AppColors.onSurfaceVariant,
+            )),
+      ),
+    );
+  }
 }
