@@ -137,15 +137,27 @@ void main() {
     // 大纲命中：总纲（不选卷/章）
     await pumpShell(mode: EditorPaneMode.dramaOutline, noSelection: true);
     expect(find.byType(DramaOutlinePage), findsOneWidget);
-    expect(find.text('作品总纲'), findsOneWidget);
+    expect(
+      find.descendant(
+          of: find.byType(DramaOutlinePage), matching: find.text('作品总纲')),
+      findsOneWidget,
+    );
 
-    // 大纲命中：卷纲
+    // 大纲命中：卷纲（标题不再带「· 卷纲」后缀）
     await pumpShell(mode: EditorPaneMode.dramaOutline, volumeId: 'v1');
-    expect(find.text('第一卷 · 卷纲'), findsOneWidget);
+    expect(
+      find.descendant(
+          of: find.byType(DramaOutlinePage), matching: find.text('第一卷')),
+      findsOneWidget,
+    );
 
-    // 大纲命中：章纲
+    // 大纲命中：章纲（标题只显示章节名）
     await pumpShell(mode: EditorPaneMode.dramaOutline, chapterId: 'c2');
-    expect(find.text('第二章 · 章纲'), findsOneWidget);
+    expect(
+      find.descendant(
+          of: find.byType(DramaOutlinePage), matching: find.text('第二章')),
+      findsOneWidget,
+    );
 
     // 卡片命中：进卡片库并把那张卡打开
     await pumpShell(mode: EditorPaneMode.dramaCard, cardId: 'card_001');

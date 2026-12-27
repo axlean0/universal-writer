@@ -29,7 +29,18 @@ class EditorRightPanel extends StatefulWidget {
   /// 当前标签序号 0=大纲 1=卡片 2=图谱。由编辑器状态统一持有，这里只读。
   final int tabIndex;
   final String outlineContent;
-  final List<String> outlineFilterLabels;
+
+  /// 「快速查看」筛选器和预览定位用的作品结构。
+  final List<Volume> volumes;
+  final String? currentChapterId;
+  final String? currentVolumeId;
+
+  /// 手动选中的快速查看目标；null 表示跟随当前章节。
+  final QuickViewTarget? quickViewTarget;
+
+  /// 快速查看当前实际显示的目标（手动目标或跟随当前章节）。
+  final QuickViewTarget? quickViewSelection;
+  final ValueChanged<QuickViewTarget>? onQuickViewTargetChanged;
 
   /// 卡片标签页展示的卡片（正文模式下已按当前章过滤好）。
   final List<Card> cards;
@@ -59,7 +70,12 @@ class EditorRightPanel extends StatefulWidget {
     this.editorMode = EditorMode.body,
     this.tabIndex = 0,
     this.outlineContent = '',
-    this.outlineFilterLabels = const [],
+    this.volumes = const [],
+    this.currentChapterId,
+    this.currentVolumeId,
+    this.quickViewTarget,
+    this.quickViewSelection,
+    this.onQuickViewTargetChanged,
     this.cards = const [],
     this.allCards = const [],
     this.cardFilter = CardFilter.all,
@@ -74,8 +90,6 @@ class EditorRightPanel extends StatefulWidget {
 }
 
 class _EditorRightPanelState extends State<EditorRightPanel> {
-  int? _filterIndex;
-  final GlobalKey _filterBtnKey = GlobalKey();
   final GlobalKey _cardFilterBtnKey = GlobalKey();
   static const _tabs = ['大纲', '卡片', '图谱'];
 
@@ -90,40 +104,19 @@ class _EditorRightPanelState extends State<EditorRightPanel> {
     CardType.custom,
   ];
 
-  void _showFilterMenu() {
-    if (widget.outlineFilterLabels.isEmpty) return;
-    final box = _filterBtnKey.currentContext!.findRenderObject() as RenderBox;
-    final off = box.localToGlobal(Offset.zero);
-    showMenu<int>(
+  Future<void> _showQuickViewPicker() async {
+    final picked = await showDialog<QuickViewTarget>(
       context: context,
-      position: RelativeRect.fromLTRB(
-          off.dx - 80, off.dy + box.size.height + 4,
-          off.dx + box.size.width, off.dy + box.size.height + 4),
-      elevation: 8, color: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.lg),
-        side: const BorderSide(color: AppColors.outlineVariant)),
-      items: [
-        PopupMenuItem(value: 0, height: 36,
-          child: Row(children: [
-            Icon(_filterIndex == 0 ? Icons.radio_button_checked : Icons.radio_button_unchecked, size: 18, color: AppColors.primary),
-            const SizedBox(width: 10),
-            const Text('总纲', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-          ])),
-        ...widget.outlineFilterLabels.asMap().entries.where((e) => e.key > 0).map((e) {
-          final isChapter = e.value.contains('章纲');
-          return PopupMenuItem(value: e.key, height: 36,
-            child: Row(children: [
-              Icon(_filterIndex == e.key ? Icons.radio_button_checked : Icons.radio_button_unchecked,
-                  size: 18, color: _filterIndex == e.key ? AppColors.primary : AppColors.outline),
-              const SizedBox(width: 10),
-              if (isChapter) Padding(padding: const EdgeInsets.only(left: 20),
-                  child: Text(e.value, style: TextStyle(fontSize: 13, color: _filterIndex == e.key ? AppColors.primary : AppColors.outline))),
-              if (!isChapter) Text(e.value, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600,
-                  color: _filterIndex == e.key ? AppColors.primary : AppColors.outline)),
-            ]));
-        }),
-      ],
-    ).then((v) { if (v != null && mounted) setState(() => _filterIndex = v < 0 ? null : v); });
+      builder: (_) => _QuickViewPickerDialog(
+        volumes: widget.volumes,
+        mode: widget.editorMode,
+        currentChapterId: widget.currentChapterId,
+        currentVolumeId: widget.currentVolumeId,
+        selection: widget.quickViewSelection,
+      ),
+    );
+    if (picked == null || !mounted) return;
+    widget.onQuickViewTargetChanged?.call(picked);
   }
 
   Widget _sectionHeader(String title, {Widget? trailing}) {
@@ -378,9 +371,8 @@ class _EditorRightPanelState extends State<EditorRightPanel> {
         if (widget.tabIndex == 0) ...[
           _sectionHeader('快速查看',
               trailing: _headerIcon(Icons.filter_list,
-                  key: _filterBtnKey,
-                  active: _filterIndex != null,
-                  onTap: _showFilterMenu)),
+                  active: widget.quickViewTarget != null,
+                  onTap: _showQuickViewPicker)),
           const SizedBox(height: 8),
           Expanded(child: _outlinePreview()),
         ],
@@ -500,4 +492,522 @@ class _CardStat {
   final CardFilter filter;
 
   const _CardStat(this.label, this.filter);
+}
+
+enum _QuickViewEntryKind { header, bookOutline, volumeOutline, chapter }
+
+class _QuickViewPickerEntry {
+  final _QuickViewEntryKind kind;
+  final String label;
+  final QuickViewTarget? target;
+  final String? chapterId;
+  final bool isCurrentChapter;
+  final bool isSelected;
+
+  const _QuickViewPickerEntry({
+    required this.kind,
+    required this.label,
+    this.target,
+    this.chapterId,
+    this.isCurrentChapter = false,
+    this.isSelected = false,
+  });
+}
+
+/// 快速查看筛选：左栏先选卷，右栏再选总纲/卷纲/章纲（正文模式）或章节（剧作模式）。
+///
+/// 章节多的作品不能把全部章节一次塞进一个菜单：这里用两个分组列表 + 懒加载，
+/// 打开时自动定位到当前章所在的卷，并在列表里标出「当前章」。
+class _QuickViewPickerDialog extends StatefulWidget {
+  final List<Volume> volumes;
+  final EditorMode mode;
+  final String? currentChapterId;
+  final String? currentVolumeId;
+  final QuickViewTarget? selection;
+
+  const _QuickViewPickerDialog({
+    required this.volumes,
+    required this.mode,
+    required this.currentChapterId,
+    required this.currentVolumeId,
+    required this.selection,
+  });
+
+  @override
+  State<_QuickViewPickerDialog> createState() => _QuickViewPickerDialogState();
+}
+
+class _QuickViewPickerDialogState extends State<_QuickViewPickerDialog> {
+  static const double _rowExtent = 38;
+  static const double _volumeExtent = 42;
+
+  String? _selectedVolumeId;
+  late final ScrollController _volumeScroll;
+  late final ScrollController _contentScroll;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedVolumeId = _initialVolumeId();
+    _volumeScroll = ScrollController(initialScrollOffset: _volumeScrollOffset());
+    _contentScroll =
+        ScrollController(initialScrollOffset: _contentScrollOffset(_entries));
+  }
+
+  @override
+  void dispose() {
+    _volumeScroll.dispose();
+    _contentScroll.dispose();
+    super.dispose();
+  }
+
+  String? _volumeIdOfChapter(String? chapterId) {
+    if (chapterId == null) return null;
+    for (final v in widget.volumes) {
+      if (v.chapters.any((c) => c.id == chapterId)) return v.id;
+    }
+    return null;
+  }
+
+  String? get _currentVolumeId =>
+      _volumeIdOfChapter(widget.currentChapterId) ?? widget.currentVolumeId;
+
+  String? get _previewVolumeId {
+    final selection = widget.selection;
+    if (selection == null) return null;
+    switch (selection.scope) {
+      case QuickViewScope.book:
+        return null;
+      case QuickViewScope.volume:
+        return selection.volumeId;
+      case QuickViewScope.chapter:
+        return _volumeIdOfChapter(selection.chapterId);
+    }
+  }
+
+  String? _initialVolumeId() {
+    // 需求：检测当前章属于哪一卷，打开筛选直接先选这一卷。
+    final current = _currentVolumeId;
+    if (current != null && widget.volumes.any((v) => v.id == current)) {
+      return current;
+    }
+    final preview = _previewVolumeId;
+    if (preview != null && widget.volumes.any((v) => v.id == preview)) {
+      return preview;
+    }
+    return widget.volumes.isNotEmpty ? widget.volumes.first.id : null;
+  }
+
+  Volume? get _selectedVolume {
+    final id = _selectedVolumeId;
+    if (id == null) return null;
+    for (final v in widget.volumes) {
+      if (v.id == id) return v;
+    }
+    return null;
+  }
+
+  double _volumeScrollOffset() {
+    final index =
+        widget.volumes.indexWhere((v) => v.id == _selectedVolumeId);
+    if (index <= 0) return 0;
+    return (index - 2) * _volumeExtent;
+  }
+
+  /// 先用当前章所在的卷，没有当前章时再用正在查看的卷。
+  double _contentScrollOffset(List<_QuickViewPickerEntry> entries) {
+    var focus = -1;
+    final currentId = widget.currentChapterId;
+    if (currentId != null) {
+      focus = entries.indexWhere((e) =>
+          e.kind == _QuickViewEntryKind.chapter &&
+          e.chapterId == currentId);
+    }
+    if (focus < 0) {
+      final selection = widget.selection;
+      if (selection != null) {
+        if (selection.scope == QuickViewScope.book) {
+          focus = entries.indexWhere(
+              (e) => e.kind == _QuickViewEntryKind.bookOutline);
+        } else if (selection.scope == QuickViewScope.volume &&
+            selection.volumeId == _selectedVolumeId) {
+          focus = entries.indexWhere(
+              (e) => e.kind == _QuickViewEntryKind.volumeOutline);
+        } else if (selection.scope == QuickViewScope.chapter) {
+          focus = entries.indexWhere((e) =>
+              e.kind == _QuickViewEntryKind.chapter &&
+              e.chapterId == selection.chapterId);
+        }
+      }
+    }
+    // 前面的总纲/卷纲行别一打开就被滚走；章节靠后才自动滚过去
+    if (focus < 8) return 0;
+    return (focus - 2) * _rowExtent;
+  }
+
+  Volume? _volumeOfChapter(String? chapterId) {
+    if (chapterId == null) return null;
+    for (final v in widget.volumes) {
+      if (v.chapters.any((c) => c.id == chapterId)) return v;
+    }
+    return null;
+  }
+
+  Chapter? _chapterById(String? chapterId) {
+    if (chapterId == null) return null;
+    for (final v in widget.volumes) {
+      for (final c in v.chapters) {
+        if (c.id == chapterId) return c;
+      }
+    }
+    return null;
+  }
+
+  /// 弹窗顶部显示「正在查看：xxx」，手动预览和自动跟随都不会搞混。
+  String get _selectionSummary {
+    final selection = widget.selection;
+    if (selection == null) return '未选择章节';
+    if (selection.scope == QuickViewScope.book) return '作品总纲';
+    if (selection.scope == QuickViewScope.volume) {
+      final volume = widget.volumes
+          .where((v) => v.id == selection.volumeId)
+          .toList();
+      final name = volume.isEmpty ? '这一卷' : volume.first.title;
+      return '$name · 卷纲';
+    }
+    final chapter = _chapterById(selection.chapterId);
+    final volume = _volumeOfChapter(selection.chapterId);
+    final parts = <String>[
+      if (volume != null) volume.title,
+      if (chapter != null) chapter.title,
+    ];
+    final who = parts.isEmpty ? '这一章' : parts.join(' · ');
+    return widget.mode == EditorMode.body ? '$who · 章纲' : '$who · 正文';
+  }
+
+  List<_QuickViewPickerEntry> get _entries {
+    final volume = _selectedVolume;
+    final selection = widget.selection;
+    final entries = <_QuickViewPickerEntry>[];
+
+    if (widget.mode == EditorMode.body) {
+      entries.add(_QuickViewPickerEntry(
+        kind: _QuickViewEntryKind.bookOutline,
+        label: '作品总纲',
+        target: const QuickViewTarget.book(),
+        isSelected: selection?.scope == QuickViewScope.book,
+      ));
+      if (volume == null) {
+        entries.add(const _QuickViewPickerEntry(
+            kind: _QuickViewEntryKind.header, label: '还没有卷'));
+        return entries;
+      }
+      entries.add(_QuickViewPickerEntry(
+        kind: _QuickViewEntryKind.volumeOutline,
+        label: '${volume.title} · 卷纲',
+        target: QuickViewTarget.volume(volume.id),
+        isSelected: selection?.scope == QuickViewScope.volume &&
+            selection?.volumeId == volume.id,
+      ));
+      entries.add(_QuickViewPickerEntry(
+        kind: _QuickViewEntryKind.header,
+        label: '${volume.title} · 章纲',
+      ));
+      if (volume.chapters.isEmpty) {
+        entries.add(const _QuickViewPickerEntry(
+            kind: _QuickViewEntryKind.header, label: '这一卷还没有章节'));
+      } else {
+        for (final c in volume.chapters) {
+          entries.add(_QuickViewPickerEntry(
+            kind: _QuickViewEntryKind.chapter,
+            label: c.title.trim().isEmpty ? '未命名章节' : c.title,
+            target: QuickViewTarget.chapter(c.id),
+            chapterId: c.id,
+            isCurrentChapter: c.id == widget.currentChapterId,
+            isSelected: selection?.scope == QuickViewScope.chapter &&
+                selection?.chapterId == c.id,
+          ));
+        }
+      }
+      return entries;
+    }
+
+    // 剧作-大纲：快速查看显示的是正文，只列章节；卷只作为分组。
+    if (volume == null) {
+      entries.add(const _QuickViewPickerEntry(
+          kind: _QuickViewEntryKind.header, label: '还没有卷'));
+      return entries;
+    }
+    entries.add(_QuickViewPickerEntry(
+      kind: _QuickViewEntryKind.header,
+      label: '${volume.title} · 章节',
+    ));
+    if (volume.chapters.isEmpty) {
+      entries.add(const _QuickViewPickerEntry(
+          kind: _QuickViewEntryKind.header, label: '这一卷还没有章节'));
+      return entries;
+    }
+    for (final c in volume.chapters) {
+      entries.add(_QuickViewPickerEntry(
+        kind: _QuickViewEntryKind.chapter,
+        label: c.title.trim().isEmpty ? '未命名章节' : c.title,
+        target: QuickViewTarget.chapter(c.id),
+        chapterId: c.id,
+        isCurrentChapter: c.id == widget.currentChapterId,
+        isSelected: selection?.scope == QuickViewScope.chapter &&
+            selection?.chapterId == c.id,
+      ));
+    }
+    return entries;
+  }
+
+  void _selectVolume(String id) {
+    if (id == _selectedVolumeId) return;
+    setState(() => _selectedVolumeId = id);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_contentScroll.hasClients) return;
+      final offset = _contentScrollOffset(_entries);
+      final max = _contentScroll.position.maxScrollExtent;
+      _contentScroll.jumpTo(offset.clamp(0.0, max));
+    });
+  }
+
+  Widget _tag(String label) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: AppColors.secondaryContainer,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(label,
+          style: const TextStyle(
+              fontSize: 10, fontWeight: FontWeight.w600, color: AppColors.primary)),
+    );
+  }
+
+  Widget _volumeRow(Volume v) {
+    final selected = v.id == _selectedVolumeId;
+    final isCurrent = v.id == _currentVolumeId;
+    final isPreview = v.id == _previewVolumeId;
+    return InkWell(
+      key: ValueKey('quick-view-volume-${v.id}'),
+      onTap: () => _selectVolume(v.id),
+      child: Container(
+        height: _volumeExtent,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          color: selected ? AppColors.secondaryContainer.withAlpha(70) : null,
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+        ),
+        child: Row(children: [
+          Expanded(
+            child: Text(
+              v.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                color: selected ? AppColors.primary : AppColors.onSurfaceVariant,
+              ),
+            ),
+          ),
+          if (isCurrent) _tag('当前卷'),
+          if (isPreview && !isCurrent)
+            Tooltip(
+              message: '正在查看这一卷',
+              child: const Padding(
+                padding: EdgeInsets.only(left: 4),
+                child:
+                    Icon(Icons.check_circle, size: 14, color: AppColors.secondary),
+              ),
+            ),
+        ]),
+      ),
+    );
+  }
+
+  Widget _entryRow(_QuickViewPickerEntry entry) {
+    if (entry.kind == _QuickViewEntryKind.header) {
+      return Container(
+        height: _rowExtent,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        alignment: Alignment.centerLeft,
+        child: Text(
+          entry.label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 0.3,
+            color: AppColors.outline,
+          ),
+        ),
+      );
+    }
+
+    final icon = switch (entry.kind) {
+      _QuickViewEntryKind.bookOutline => Icons.menu_book_outlined,
+      _QuickViewEntryKind.volumeOutline => Icons.account_tree_outlined,
+      _QuickViewEntryKind.chapter => Icons.article_outlined,
+      _QuickViewEntryKind.header => Icons.segment,
+    };
+    Key? rowKey;
+    if (entry.kind == _QuickViewEntryKind.bookOutline) {
+      rowKey = const ValueKey('quick-view-book-outline');
+    } else if (entry.kind == _QuickViewEntryKind.volumeOutline) {
+      rowKey = ValueKey('quick-view-volume-outline-${entry.target?.volumeId}');
+    } else if (entry.kind == _QuickViewEntryKind.chapter) {
+      rowKey = ValueKey('quick-view-chapter-${entry.chapterId}');
+    }
+
+    return InkWell(
+      key: rowKey,
+      onTap: entry.target == null
+          ? null
+          : () => Navigator.of(context).pop(entry.target),
+      child: Container(
+        height: _rowExtent,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          color: entry.isSelected
+              ? AppColors.secondaryContainer.withAlpha(40)
+              : null,
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+        ),
+        child: Row(children: [
+          Icon(icon,
+              size: 16,
+              color: entry.isSelected ? AppColors.primary : AppColors.outline),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              entry.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: entry.isSelected || entry.isCurrentChapter
+                    ? FontWeight.w600
+                    : FontWeight.w400,
+                color: entry.isSelected
+                    ? AppColors.primary
+                    : AppColors.onSurfaceVariant,
+              ),
+            ),
+          ),
+          if (entry.isCurrentChapter) _tag('当前'),
+          if (entry.isSelected)
+            const Padding(
+              padding: EdgeInsets.only(left: 4),
+              child: Icon(Icons.check_circle, size: 16, color: AppColors.primary),
+            ),
+        ]),
+      ),
+    );
+  }
+
+  Widget _paneHeader(String title) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Text(
+          title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.4,
+            color: AppColors.outline,
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final screen = MediaQuery.sizeOf(context);
+    final width = (screen.width - 64).clamp(280.0, 480.0).toDouble();
+    final height = (screen.height - 140).clamp(260.0, 420.0).toDouble();
+    final leftWidth = (width * 0.34).clamp(110.0, 160.0).toDouble();
+    final entries = _entries;
+
+    return Dialog(
+      backgroundColor: Colors.white,
+      insetPadding: const EdgeInsets.all(24),
+      shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.xl)),
+      child: SizedBox(
+        width: width,
+        height: height,
+        child: Column(children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 8, 6),
+            child: Row(children: [
+              const Text('快速查看',
+                  style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.primary)),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '正在查看：$_selectionSummary',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 11, color: AppColors.outline),
+                ),
+              ),
+              IconButton(
+                onPressed: () => Navigator.of(context).pop(),
+                icon: const Icon(Icons.close, size: 18, color: AppColors.outline),
+                tooltip: '关闭',
+                splashRadius: 16,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+              ),
+            ]),
+          ),
+          const Divider(height: 1, color: AppColors.outlineVariant),
+          Expanded(
+            child: Row(children: [
+              SizedBox(
+                width: leftWidth,
+                child: Column(children: [
+                  _paneHeader('卷'),
+                  Expanded(
+                    child: ListView.builder(
+                      controller: _volumeScroll,
+                      itemExtent: _volumeExtent,
+                      itemCount: widget.volumes.length,
+                      itemBuilder: (_, i) => _volumeRow(widget.volumes[i]),
+                    ),
+                  ),
+                ]),
+              ),
+              const VerticalDivider(
+                  width: 1, color: AppColors.outlineVariant),
+              Expanded(
+                child: Column(children: [
+                  _paneHeader(widget.mode == EditorMode.body ? '大纲' : '正文'),
+                  Expanded(
+                    child: ListView.builder(
+                      controller: _contentScroll,
+                      itemExtent: _rowExtent,
+                      itemCount: entries.length,
+                      itemBuilder: (_, i) => _entryRow(entries[i]),
+                    ),
+                  ),
+                ]),
+              ),
+            ]),
+          ),
+        ]),
+      ),
+    );
+  }
 }

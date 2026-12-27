@@ -71,6 +71,12 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
   SearchScope _searchScope = SearchScope.work;
   final Set<String> _checked = {};
 
+  /// 快速查看里手动选中的大纲/章节（null = 跟随当前章）
+  QuickViewTarget? _quickViewTarget;
+
+  /// 用来判断当前章节/卷/正文剧作是否切换，切换后自动回到跟随当前章
+  String? _quickViewAnchor;
+
   /// 是否处于全屏（右侧栏图标跟着变）
   bool _isFullscreen = false;
 
@@ -206,38 +212,56 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
 
   // ── 快速查看内容 ──
 
-  /// 右侧「快速查看」的内容。
-  ///
-  /// - 剧作模式：章纲 → 卷纲 → 总纲，逐级回退（原有正确逻辑，保留）；
-  /// - 正文模式：跟随当前章显示正文摘要。
-  ///   原来固定返回 `book.outlinePreview`，那是示例字符串且不落盘，
-  ///   重新打开作品后一直是空的，也不会随切章变化（缺陷 6.6）。
-  String get _outlineContent {
-    if (_c.mode.isDrama) {
-      final chapter = _c.activeChapter;
-      if (chapter != null) return chapter.dramaOutline;
-      final volume = _c.activeVolume;
-      if (volume != null) return volume.dramaOutline;
-      return _c.book.dramaOutline;
-    }
-
+  /// 当前快速查看实际显示的目标：手动选中的优先，否则跟随当前章节/卷。
+  QuickViewTarget? get _quickViewSelection {
+    final manual = _quickViewTarget;
+    if (manual != null) return manual;
     final chapter = _c.activeChapter;
-    if (chapter == null) return '选择章节后显示正文摘要';
-    final text = chapter.body.trim();
-    if (text.isEmpty) return '本章正文还是空的';
-    const limit = 300;
-    return text.length > limit ? '${text.substring(0, limit)}…' : text;
+    if (chapter != null) return QuickViewTarget.chapter(chapter.id);
+    if (!_c.mode.isDrama) {
+      final volume = _c.activeVolume;
+      if (volume != null) return QuickViewTarget.volume(volume.id);
+      return const QuickViewTarget.book();
+    }
+    return null;
   }
 
-  List<String> get _outlineFilterLabels {
-    final labels = <String>['总纲'];
-    for (final v in _c.book.volumes) {
-      labels.add('${v.title}·卷纲');
-      for (final c in v.chapters) {
-        labels.add('${c.title}·章纲');
+  /// 右侧「快速查看」的内容：
+  /// - 正文-大纲：显示剧作大纲（总纲 / 卷纲 / 章纲）；
+  /// - 剧作-大纲：显示整章正文。
+  ///
+  /// 手动选了别的章节/卷只影响这里，不会切当前章节；当前章节一变就自动回到跟随当前章。
+  String get _quickViewContent {
+    final selection = _quickViewSelection;
+    if (_c.mode.isDrama) {
+      if (selection == null || selection.scope != QuickViewScope.chapter) {
+        return '选择章节后显示正文';
       }
+      final chapter = EditorRepository.i.chapterById(selection.chapterId ?? '');
+      if (chapter == null) return '选择章节后显示正文';
+      final text = chapter.body.trim();
+      return text.isEmpty ? '本章正文还是空的' : text;
     }
-    return labels;
+
+    final scope = selection?.scope;
+    if (scope == null || scope == QuickViewScope.book) {
+      final text = _c.book.dramaOutline.trim();
+      return text.isEmpty ? '还没有作品总纲' : text;
+    }
+    if (scope == QuickViewScope.volume) {
+      final volume = EditorRepository.i.volumeById(selection!.volumeId ?? '');
+      final text = volume?.dramaOutline.trim() ?? '';
+      return text.isEmpty ? '这一卷还没有卷纲' : text;
+    }
+    final chapter = EditorRepository.i.chapterById(selection!.chapterId ?? '');
+    final text = chapter?.dramaOutline.trim() ?? '';
+    return text.isEmpty ? '本章还没有章纲' : text;
+  }
+
+  String? get _quickViewAnchorKey {
+    if (!DocumentStore.i.isOpen) return null;
+    return '${_c.mode.isDrama ? 'd' : 'b'}|${_c.book.id}|'
+        '${_c.activeChapterId ?? ''}|${_c.activeVolumeId ?? ''}';
   }
 
   // ── 搜索 ──
@@ -520,6 +544,7 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
       }
       _c.setMode(widget.initialMode);
     }
+    _quickViewAnchor = _quickViewAnchorKey;
     _c.startClock();
     SettingsStore.i.addListener(_onSettingsChanged);
     if (widget.initialCardId != null) {
@@ -566,7 +591,12 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
 
   void _onControllerChanged() {
     if (!mounted) return;
+    final anchor = _quickViewAnchorKey;
+    final quickViewSelectionChanged = anchor != _quickViewAnchor;
+    _quickViewAnchor = anchor;
     setState(() {
+      // 当前章节/卷/正文剧作切换后，快速查看回到跟随当前章
+      if (quickViewSelectionChanged) _quickViewTarget = null;
       // 离开剧作-卡片就退出管理模式，避免回来时底部管理栏还在
       if (_c.mode != EditorPaneMode.dramaCard) _cardManageMode = false;
     });
@@ -728,8 +758,14 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
                         canRedo: DocumentStore.i.canRedo,
                         editorMode: _c.editorMode,
                         tabIndex: _c.mode.tabIndex,
-                        outlineContent: _outlineContent,
-                        outlineFilterLabels: _outlineFilterLabels,
+                        outlineContent: _quickViewContent,
+                        volumes: _c.book.volumes,
+                        currentChapterId: _c.activeChapterId,
+                        currentVolumeId: _currentVolumeId,
+                        quickViewTarget: _quickViewTarget,
+                        quickViewSelection: _quickViewSelection,
+                        onQuickViewTargetChanged: (target) =>
+                            setState(() => _quickViewTarget = target),
                         cards: _panelCards,
                         allCards: CardRepository.i.all,
                         cardFilter: _cardFilter,

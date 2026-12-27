@@ -55,3 +55,39 @@ class EditorBook {
     this.dramaOutline = '',
   });
 }
+
+/// 右侧「快速查看」筛选里选中的内容来源。
+///
+/// 只影响快速查看显示什么，不会改变当前正在编辑的章节/卷。
+enum QuickViewScope { book, volume, chapter }
+
+class QuickViewTarget {
+  final QuickViewScope scope;
+  final String? volumeId;
+  final String? chapterId;
+
+  const QuickViewTarget.book()
+      : scope = QuickViewScope.book,
+        volumeId = null,
+        chapterId = null;
+
+  const QuickViewTarget.volume(String id)
+      : scope = QuickViewScope.volume,
+        volumeId = id,
+        chapterId = null;
+
+  const QuickViewTarget.chapter(String id)
+      : scope = QuickViewScope.chapter,
+        volumeId = null,
+        chapterId = id;
+
+  @override
+  bool operator ==(Object other) =>
+      other is QuickViewTarget &&
+      other.scope == scope &&
+      other.volumeId == volumeId &&
+      other.chapterId == chapterId;
+
+  @override
+  int get hashCode => Object.hash(scope, volumeId, chapterId);
+}

@@ -28,8 +28,8 @@ class _DramaOutlinePageState extends State<DramaOutlinePage> {
   late TextEditingController _ctrl;
 
   String get _title {
-    if (widget.chapter != null) return '${widget.chapter!.title} · 章纲';
-    if (widget.volume != null) return '${widget.volume!.title} · 卷纲';
+    if (widget.chapter != null) return widget.chapter!.title;
+    if (widget.volume != null) return widget.volume!.title;
     return '作品总纲';
   }
 
@@ -82,9 +82,10 @@ class _DramaOutlinePageState extends State<DramaOutlinePage> {
           constraints: BoxConstraints(
               maxWidth: widget.expandWidth ? double.infinity : 672),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            // Title
-            Text(_title, style: const TextStyle(fontSize: 28,
-                fontWeight: FontWeight.w700, height: 36 / 28, color: AppColors.primary)),
+            // Title：字号/字重/行高和正文-大纲的章节标题保持一致
+            Text(_title, style: const TextStyle(fontSize: 40,
+                fontWeight: FontWeight.w700, height: 48 / 40,
+                letterSpacing: -0.8, color: AppColors.primary)),
             const SizedBox(height: 24),
             // Content area
             TextField(
