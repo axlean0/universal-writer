@@ -345,7 +345,7 @@ class _StatsPageState extends State<StatsPage> {
                             ),
                           ),
                           const SizedBox(height: 24),
-                          _buildRankings(),
+                          SizedBox(height: 340, child: _buildRankings()),
                         ]);
                       }),
                     ]),
@@ -846,38 +846,52 @@ class _StatsPageState extends State<StatsPage> {
                 style: const TextStyle(fontSize: 12, color: AppColors.onSurfaceVariant)),
           ],
         ),
-        const SizedBox(height: 24),
-        if (top.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 16),
-            child: Text('还没有作品', style: TextStyle(fontSize: 13, color: AppColors.outline)),
-          ),
-        ...top.asMap().entries.map((e) {
-          final idx = e.key;
-          final row = e.value;
-          final pct = maxWords == 0 ? 0.0 : row.words / maxWords;
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 16),
-            child: Row(children: [
-              Container(width: 24, height: 24, alignment: Alignment.center,
-                decoration: BoxDecoration(shape: BoxShape.circle,
-                  color: idx == 0 ? AppColors.primary : AppColors.surfaceContainerHighest),
-                child: Text('${idx + 1}', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700,
-                    color: idx == 0 ? Colors.white : AppColors.onSurfaceVariant))),
-              const SizedBox(width: 12),
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(row.name, maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.onSurface)),
-                const SizedBox(height: 4),
-                Container(height: 6, decoration: BoxDecoration(color: AppColors.surfaceContainerHigh, borderRadius: BorderRadius.circular(3)),
-                  child: FractionallySizedBox(alignment: Alignment.centerLeft, widthFactor: pct.clamp(0.0, 1.0),
-                    child: Container(decoration: BoxDecoration(color: AppColors.secondary, borderRadius: BorderRadius.circular(3))))),
-              ])),
-              const SizedBox(width: 12),
-              Text('${row.words}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.primary)),
-            ]),
-          );
-        }),
+        const SizedBox(height: 16),
+        // 列表区放进可滚动区域：5 部作品放得下就完整显示，
+        // 字体偏大/条目较多时滚动而不是溢出（底部不再出现黄黑条）
+        Expanded(
+          child: top.isEmpty
+              ? const Align(
+                  alignment: Alignment.topLeft,
+                  child: Padding(
+                    padding: EdgeInsets.only(top: 8),
+                    child: Text('还没有作品', style: TextStyle(fontSize: 13, color: AppColors.outline)),
+                  ),
+                )
+              : SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ...top.asMap().entries.map((e) {
+                        final idx = e.key;
+                        final row = e.value;
+                        final pct = maxWords == 0 ? 0.0 : row.words / maxWords;
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: Row(children: [
+                            Container(width: 24, height: 24, alignment: Alignment.center,
+                              decoration: BoxDecoration(shape: BoxShape.circle,
+                                color: idx == 0 ? AppColors.primary : AppColors.surfaceContainerHighest),
+                              child: Text('${idx + 1}', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700,
+                                  color: idx == 0 ? Colors.white : AppColors.onSurfaceVariant))),
+                            const SizedBox(width: 12),
+                            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Text(row.name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.onSurface)),
+                              const SizedBox(height: 4),
+                              Container(height: 6, decoration: BoxDecoration(color: AppColors.surfaceContainerHigh, borderRadius: BorderRadius.circular(3)),
+                                child: FractionallySizedBox(alignment: Alignment.centerLeft, widthFactor: pct.clamp(0.0, 1.0),
+                                  child: Container(decoration: BoxDecoration(color: AppColors.secondary, borderRadius: BorderRadius.circular(3))))),
+                            ])),
+                            const SizedBox(width: 12),
+                            Text('${row.words}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.primary)),
+                          ]),
+                        );
+                      }),
+                    ],
+                  ),
+                ),
+        ),
       ]),
     );
   }
