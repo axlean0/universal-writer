@@ -540,7 +540,10 @@ class _BookshelfPageState extends State<BookshelfPage> {
               ),
             ),
           )),
-          CreateNewBookRow(onTap: _showCreateDialog),
+          HoverLift(
+            borderRadius: BorderRadius.circular(AppRadius.lg),
+            child: CreateNewBookRow(onTap: _showCreateDialog),
+          ),
         ],
       );
     }
@@ -556,7 +559,12 @@ class _BookshelfPageState extends State<BookshelfPage> {
       ),
       itemCount: books.length + 1,
       itemBuilder: (context, index) {
-        if (index == books.length) return CreateNewBookCard(onTap: _showCreateDialog);
+        if (index == books.length) {
+          return HoverLift(
+            borderRadius: BorderRadius.circular(AppRadius.lg),
+            child: CreateNewBookCard(onTap: _showCreateDialog),
+          );
+        }
         final book = books[index];
         return HoverLift(
           borderRadius: BorderRadius.circular(AppRadius.lg),

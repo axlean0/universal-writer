@@ -378,85 +378,119 @@ class BookCardHorizontal extends StatelessWidget {
 }
 
 /// The "Create New Work" special card (vertical, for grid).
-class CreateNewBookCard extends StatelessWidget {
+class CreateNewBookCard extends StatefulWidget {
   final VoidCallback? onTap;
 
   const CreateNewBookCard({super.key, this.onTap});
 
   @override
+  State<CreateNewBookCard> createState() => _CreateNewBookCardState();
+}
+
+class _CreateNewBookCardState extends State<CreateNewBookCard> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Column(
-        children: [
-          AspectRatio(
-            aspectRatio: 2 / 3,
-            child: Container(
-              decoration: BoxDecoration(
-                color: AppColors.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(AppRadius.lg),
-                border: Border.all(color: AppColors.outlineVariant, width: 2, strokeAlign: BorderSide.strokeAlignInside),
-              ),
-              child: Center(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Container(
-                      width: 64, height: 64,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: AppColors.surfaceContainerHighest,
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: Column(
+          children: [
+            AspectRatio(
+              aspectRatio: 2 / 3,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(AppRadius.lg),
+                  border: Border.all(color: AppColors.outlineVariant, width: 2, strokeAlign: BorderSide.strokeAlignInside),
+                ),
+                child: Center(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      AnimatedScale(
+                        scale: _hovered ? 1.08 : 1.0,
+                        duration: const Duration(milliseconds: 200),
+                        child: Container(
+                          width: 64, height: 64,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: AppColors.surfaceContainerHighest,
+                          ),
+                          child: Icon(Icons.add, size: 40,
+                              color: _hovered ? AppColors.secondary : AppColors.primary),
+                        ),
                       ),
-                      child: const Icon(Icons.add, size: 40, color: AppColors.primary),
-                    ),
-                    const SizedBox(height: 24),
-                    const Text('创建新的作品',
-                      style: TextStyle(fontSize: 24, fontWeight: FontWeight.w600, color: AppColors.onSurface),
-                    ),
-                  ],
+                      const SizedBox(height: 24),
+                      const Text('创建新的作品',
+                        style: TextStyle(fontSize: 24, fontWeight: FontWeight.w600, color: AppColors.onSurface),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 }
 
 /// "Create New Work" row for single-column view.
-class CreateNewBookRow extends StatelessWidget {
+class CreateNewBookRow extends StatefulWidget {
   final VoidCallback? onTap;
 
   const CreateNewBookRow({super.key, this.onTap});
 
   @override
+  State<CreateNewBookRow> createState() => _CreateNewBookRowState();
+}
+
+class _CreateNewBookRowState extends State<CreateNewBookRow> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(24),
-        decoration: BoxDecoration(
-          color: AppColors.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(AppRadius.lg),
-          border: Border.all(color: AppColors.outlineVariant, width: 2, strokeAlign: BorderSide.strokeAlignInside),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              width: 48, height: 48,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: AppColors.surfaceContainerHighest,
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: Container(
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: AppColors.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(AppRadius.lg),
+            border: Border.all(color: AppColors.outlineVariant, width: 2, strokeAlign: BorderSide.strokeAlignInside),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              AnimatedScale(
+                scale: _hovered ? 1.08 : 1.0,
+                duration: const Duration(milliseconds: 200),
+                child: Container(
+                  width: 48, height: 48,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: AppColors.surfaceContainerHighest,
+                  ),
+                  child: Icon(Icons.add, size: 28,
+                      color: _hovered ? AppColors.secondary : AppColors.primary),
+                ),
               ),
-              child: const Icon(Icons.add, size: 28, color: AppColors.primary),
-            ),
-            const SizedBox(width: 16),
-            const Text('创建新的作品',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: AppColors.onSurface),
-            ),
-          ],
+              const SizedBox(width: 16),
+              const Text('创建新的作品',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: AppColors.onSurface),
+              ),
+            ],
+          ),
         ),
       ),
     );

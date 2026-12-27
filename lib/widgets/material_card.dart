@@ -327,60 +327,94 @@ class MaterialTypeSection extends StatelessWidget {
 }
 
 /// ─── Upload new material card ───
-class UploadNewMaterialGridCard extends StatelessWidget {
+class UploadNewMaterialGridCard extends StatefulWidget {
   final VoidCallback? onTap;
   const UploadNewMaterialGridCard({super.key, this.onTap});
 
   @override
+  State<UploadNewMaterialGridCard> createState() => _UploadNewMaterialGridCardState();
+}
+
+class _UploadNewMaterialGridCardState extends State<UploadNewMaterialGridCard> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Column(children: [
-        Container(
-          height: 180, alignment: Alignment.center,
-          child: const Icon(Icons.note_add, size: 180, color: AppColors.outline),
-        ),
-        Padding(
-          padding: const EdgeInsets.only(left: 4, right: 4),
-          child: Column(children: [
-            const Text('新素材', style: TextStyle(fontSize: 15,
-                fontWeight: FontWeight.w600, color: AppColors.onSurface)),
-            const SizedBox(height: 4),
-            const Text('NEW', style: TextStyle(fontSize: 12,
-                fontWeight: FontWeight.w600, letterSpacing: 0.6, color: AppColors.outline)),
-          ]),
-        ),
-      ]),
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: Column(children: [
+          Container(
+            height: 180, alignment: Alignment.center,
+            child: AnimatedScale(
+              scale: _hovered ? 1.05 : 1.0,
+              duration: const Duration(milliseconds: 300),
+              child: Icon(Icons.note_add, size: 180,
+                  color: _hovered ? AppColors.secondary : AppColors.outline),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(left: 4, right: 4),
+            child: Column(children: [
+              const Text('新素材', style: TextStyle(fontSize: 15,
+                  fontWeight: FontWeight.w600, color: AppColors.onSurface)),
+              const SizedBox(height: 4),
+              const Text('NEW', style: TextStyle(fontSize: 12,
+                  fontWeight: FontWeight.w600, letterSpacing: 0.6, color: AppColors.outline)),
+            ]),
+          ),
+        ]),
+      ),
     );
   }
 }
 
-class UploadNewMaterialListRow extends StatelessWidget {
+class UploadNewMaterialListRow extends StatefulWidget {
   final VoidCallback? onTap;
   const UploadNewMaterialListRow({super.key, this.onTap});
 
   @override
+  State<UploadNewMaterialListRow> createState() => _UploadNewMaterialListRowState();
+}
+
+class _UploadNewMaterialListRowState extends State<UploadNewMaterialListRow> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(24),
-        decoration: BoxDecoration(
-          color: AppColors.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(AppRadius.lg),
-          border: Border.all(color: AppColors.outlineVariant, width: 2, strokeAlign: BorderSide.strokeAlignInside),
-        ),
-        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          Container(
-            width: 48, height: 48,
-            decoration: BoxDecoration(shape: BoxShape.circle, color: AppColors.surfaceContainerHighest),
-            child: const Icon(Icons.add, size: 28, color: AppColors.primary),
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: Container(
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: AppColors.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(AppRadius.lg),
+            border: Border.all(color: AppColors.outlineVariant, width: 2, strokeAlign: BorderSide.strokeAlignInside),
           ),
-          const SizedBox(width: 16),
-          const Text('新素材',
-            style: TextStyle(fontSize: 18,
-                fontWeight: FontWeight.w600, color: AppColors.onSurface)),
-        ]),
+          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            AnimatedScale(
+              scale: _hovered ? 1.08 : 1.0,
+              duration: const Duration(milliseconds: 200),
+              child: Container(
+                width: 48, height: 48,
+                decoration: BoxDecoration(shape: BoxShape.circle, color: AppColors.surfaceContainerHighest),
+                child: Icon(Icons.add, size: 28,
+                    color: _hovered ? AppColors.secondary : AppColors.primary),
+              ),
+            ),
+            const SizedBox(width: 16),
+            const Text('新素材',
+              style: TextStyle(fontSize: 18,
+                  fontWeight: FontWeight.w600, color: AppColors.onSurface)),
+          ]),
+        ),
       ),
     );
   }

@@ -326,68 +326,102 @@ class _FileTreeNodeState extends State<FileTreeNode> {
 }
 
 /// ─── "Create New" cards ───
-class CreateNewFileGridCard extends StatelessWidget {
+class CreateNewFileGridCard extends StatefulWidget {
   final VoidCallback? onTap;
   const CreateNewFileGridCard({super.key, this.onTap});
 
   @override
+  State<CreateNewFileGridCard> createState() => _CreateNewFileGridCardState();
+}
+
+class _CreateNewFileGridCardState extends State<CreateNewFileGridCard> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Column(children: [
-        Container(
-          height: 180,
-          alignment: Alignment.center,
-          child: const Icon(Icons.create_new_folder, size: 180, color: AppColors.outline),
-        ),
-        Padding(
-          padding: const EdgeInsets.only(left: 4, right: 4),
-          child: Column(children: [
-            const Text('新建文件',
-              style: TextStyle(fontSize: 15,
-                  fontWeight: FontWeight.w600, color: AppColors.onSurface),
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: Column(children: [
+          Container(
+            height: 180,
+            alignment: Alignment.center,
+            child: AnimatedScale(
+              scale: _hovered ? 1.05 : 1.0,
+              duration: const Duration(milliseconds: 300),
+              child: Icon(Icons.create_new_folder, size: 180,
+                  color: _hovered ? AppColors.secondary : AppColors.outline),
             ),
-            const SizedBox(height: 4),
-            const Text('NEW',
-              style: TextStyle(fontSize: 12,
-                  fontWeight: FontWeight.w600, letterSpacing: 0.6, color: AppColors.outline),
-            ),
-          ]),
-        ),
-      ]),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(left: 4, right: 4),
+            child: Column(children: [
+              const Text('新建文件',
+                style: TextStyle(fontSize: 15,
+                    fontWeight: FontWeight.w600, color: AppColors.onSurface),
+              ),
+              const SizedBox(height: 4),
+              const Text('NEW',
+                style: TextStyle(fontSize: 12,
+                    fontWeight: FontWeight.w600, letterSpacing: 0.6, color: AppColors.outline),
+              ),
+            ]),
+          ),
+        ]),
+      ),
     );
   }
 }
 
-class CreateNewFileListRow extends StatelessWidget {
+class CreateNewFileListRow extends StatefulWidget {
   final VoidCallback? onTap;
   const CreateNewFileListRow({super.key, this.onTap});
 
   @override
+  State<CreateNewFileListRow> createState() => _CreateNewFileListRowState();
+}
+
+class _CreateNewFileListRowState extends State<CreateNewFileListRow> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(24),
-        decoration: BoxDecoration(
-          color: AppColors.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(AppRadius.lg),
-          border: Border.all(color: AppColors.outlineVariant, width: 2, strokeAlign: BorderSide.strokeAlignInside),
-        ),
-        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          Container(
-            width: 48, height: 48,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle, color: AppColors.surfaceContainerHighest,
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: Container(
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: AppColors.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(AppRadius.lg),
+            border: Border.all(color: AppColors.outlineVariant, width: 2, strokeAlign: BorderSide.strokeAlignInside),
+          ),
+          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            AnimatedScale(
+              scale: _hovered ? 1.08 : 1.0,
+              duration: const Duration(milliseconds: 200),
+              child: Container(
+                width: 48, height: 48,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle, color: AppColors.surfaceContainerHighest,
+                ),
+                child: Icon(Icons.add, size: 28,
+                    color: _hovered ? AppColors.secondary : AppColors.primary),
+              ),
             ),
-            child: const Icon(Icons.add, size: 28, color: AppColors.primary),
-          ),
-          const SizedBox(width: 16),
-          const Text('新建文件',
-            style: TextStyle(fontSize: 18,
-                fontWeight: FontWeight.w600, color: AppColors.onSurface),
-          ),
-        ]),
+            const SizedBox(width: 16),
+            const Text('新建文件',
+              style: TextStyle(fontSize: 18,
+                  fontWeight: FontWeight.w600, color: AppColors.onSurface),
+            ),
+          ]),
+        ),
       ),
     );
   }

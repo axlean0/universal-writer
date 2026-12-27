@@ -47,9 +47,10 @@ class _RecentLinkState extends State<RecentLink> {
             duration: const Duration(milliseconds: 120),
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
             decoration: BoxDecoration(
+              // 用同一颜色的 0 透明度，避免从“透明黑”渐变到浅色时中间闪一下灰
               color: _hovered && clickable
                   ? AppColors.surfaceContainerLow
-                  : Colors.transparent,
+                  : AppColors.surfaceContainerLow.withAlpha(0),
               borderRadius: BorderRadius.circular(10),
             ),
             child: Column(
