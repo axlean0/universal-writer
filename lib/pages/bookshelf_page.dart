@@ -9,6 +9,7 @@ import '../data/book_index.dart';
 import '../data/io_adapter.dart';
 import '../data/cover_service.dart';
 import '../data/edited_time.dart';
+import '../widgets/recent_link.dart';
 import '../widgets/cover_crop_dialog.dart';
 import '../widgets/group_picker.dart';
 import '../data/import_bridge.dart';
@@ -443,26 +444,13 @@ class _BookshelfPageState extends State<BookshelfPage> {
                     height: 48 / 40, letterSpacing: -0.8, color: AppColors.onBackground),
               ),
             ),
-            // 上次编辑
+            // 最近：点击直接打开这部作品
             if (lastBook != null) ...[
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  const Text('上次编辑',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, letterSpacing: 0.72, color: AppColors.outline),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(lastBook.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 12, color: AppColors.onSurfaceVariant),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(formatEditedTime(lastBook.lastEditedAt),
-                    style: const TextStyle(fontSize: 11, color: AppColors.outline),
-                  ),
-                ],
+              RecentLink(
+                title: lastBook.title,
+                time: lastBook.lastEditedAt,
+                tooltip: '打开这部作品',
+                onTap: () => _openBook(lastBook),
               ),
               const SizedBox(width: 16),
             ],

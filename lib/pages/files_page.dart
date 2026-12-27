@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:io' show Platform;
+import 'dart:io' show Platform, File;
 
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
@@ -15,6 +15,7 @@ import '../widgets/file_top_bar.dart';
 import '../widgets/file_card.dart';
 import '../widgets/create_file_dialog.dart';
 import '../widgets/batch_bar.dart';
+import '../widgets/recent_link.dart';
 import '../widgets/import_work_dialog.dart';
 import 'editor/editor_controller.dart';
 import 'editor/editor_shell.dart';
@@ -54,6 +55,10 @@ class _FilesPageState extends State<FilesPage> {
   bool _batchMode = false;
   final Set<String> _selectedIds = {};
   String _searchQuery = '';
+  FileNode? _recentFile;
+  final GlobalKey _recentKey = GlobalKey();
+  String? _recentTargetId;
+  int _topBarEpoch = 0;
 
   bool get _atRoot => _currentDir == _rootDir;
 
@@ -84,9 +89,52 @@ class _FilesPageState extends State<FilesPage> {
     setState(() {
       _currentDir = dir;
       _selectedIds.clear();
+      if (_searchQuery.isNotEmpty) _topBarEpoch++;
       _searchQuery = '';
     });
     await _load();
+  }
+
+  /// 点「最近」：跳到那个文件所在文件夹，并选中/高亮它。
+  Future<void> _jumpToRecent() async {
+    final node = _recentFile;
+    if (node == null) return;
+    final parent = File(node.path).parent.path;
+    final hadSearch = _searchQuery.isNotEmpty;
+    setState(() {
+      if (hadSearch) {
+        _searchQuery = '';
+        _topBarEpoch++;
+      }
+      if (_viewMode == FileViewMode.tree) _viewMode = FileViewMode.list;
+    });
+    if (parent != _currentDir) {
+      await _goto(parent);
+      if (!mounted) return;
+    }
+    FileNode? target;
+    for (final n in _nodes) {
+      if (n.relativePath == node.relativePath) {
+        target = n;
+        break;
+      }
+    }
+    if (target == null) return;
+    setState(() {
+      _selectedIds
+        ..clear()
+        ..add(target!.relativePath);
+      _recentTargetId = target.relativePath;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _recentKey.currentContext;
+      if (ctx != null) {
+        Scrollable.ensureVisible(ctx,
+            duration: const Duration(milliseconds: 250),
+            curve: Curves.easeOut,
+            alignment: 0.3);
+      }
+    });
   }
 
   Widget _buildBreadcrumb(FileNode? last) {
@@ -221,6 +269,7 @@ class _FilesPageState extends State<FilesPage> {
       _rootDir = await FileSystemService.rootDir();
       _currentDir ??= _rootDir;
       final nodes = await FileSystemService.list(_currentDir!);
+      final recent = await FileSystemService.latestModifiedFile();
       final trash = await FileSystemService.listTrash();
       final tree = _viewMode == FileViewMode.tree
           ? await FileSystemService.tree()
@@ -228,6 +277,7 @@ class _FilesPageState extends State<FilesPage> {
       if (!mounted) return;
       setState(() {
         _nodes = nodes;
+        _recentFile = recent;
         _trash = trash;
         _treeItems = tree;
       });
@@ -637,9 +687,6 @@ class _FilesPageState extends State<FilesPage> {
   @override
   Widget build(BuildContext context) {
     final isDesktop = MediaQuery.of(context).size.width >= 768;
-    final last = _nodes.isEmpty
-        ? null
-        : _nodes.reduce((a, b) => a.modifiedAt.isAfter(b.modifiedAt) ? a : b);
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -654,7 +701,7 @@ class _FilesPageState extends State<FilesPage> {
         ),
         Expanded(
           child: Column(children: [
-            FileTopBar(
+            FileTopBar(key: ValueKey(_topBarEpoch),
               allFiles: _nodes.map((n) => n.toItem()).toList(),
               trashedFiles: _trashItems,
               onSearch: (q) => setState(() => _searchQuery = q),
@@ -677,7 +724,7 @@ class _FilesPageState extends State<FilesPage> {
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: AppSpacing.containerMaxWidth),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      _buildHeader(last),
+                      _buildHeader(_recentFile),
                       const SizedBox(height: AppSpacing.sectionMargin),
                       _buildContent(),
                     ]),
@@ -710,13 +757,12 @@ class _FilesPageState extends State<FilesPage> {
         const SizedBox(width: 16),
         Expanded(child: _buildBreadcrumb(last)),
         if (last != null) ...[
-          Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
-            const Text('上次修改',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, letterSpacing: 0.72, color: AppColors.outline)),
-            const SizedBox(height: 2),
-            Text(last.name,
-                style: const TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: AppColors.onSurfaceVariant)),
-          ]),
+          RecentLink(
+            title: last.name,
+            time: last.modifiedAt,
+            tooltip: '定位并选中这个文件',
+            onTap: _jumpToRecent,
+          ),
           const SizedBox(width: 16),
         ],
         SizedBox(
@@ -812,6 +858,7 @@ class _FilesPageState extends State<FilesPage> {
         final n = nodes[i];
         final item = n.toItem();
         return FileGridCard(
+          key: n.relativePath == _recentTargetId ? _recentKey : null,
           item: item,
           batchMode: _batchMode,
           selected: _selectedIds.contains(n.relativePath),
@@ -829,6 +876,7 @@ class _FilesPageState extends State<FilesPage> {
       ...nodes.map((n) => Padding(
             padding: const EdgeInsets.only(bottom: 12),
             child: FileListRow(
+              key: n.relativePath == _recentTargetId ? _recentKey : null,
               item: n.toItem(),
               batchMode: _batchMode,
               selected: _selectedIds.contains(n.relativePath),

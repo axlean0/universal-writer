@@ -8,6 +8,7 @@ import '../widgets/material_top_bar.dart';
 import '../widgets/material_card.dart';
 import '../data/file_system_service.dart' show TrashEntry;
 import '../widgets/batch_bar.dart';
+import '../widgets/recent_link.dart';
 
 enum MaterialViewMode { list, grid, grouped, type }
 
@@ -35,6 +36,9 @@ class _MaterialsPageState extends State<MaterialsPage> {
   bool _batchMode = false;
   final Set<String> _selectedIds = {};
   String _searchQuery = '';
+  final GlobalKey _recentKey = GlobalKey();
+  String? _recentTargetId;
+  int _topBarEpoch = 0;
 
   /// 分组视图下钻后的分组名（null = 看全部）。
   String? _groupFilter;
@@ -220,7 +224,47 @@ class _MaterialsPageState extends State<MaterialsPage> {
     });
     await _load();
   }
-  void _openItem(MaterialItem item) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('打开: ${item.name}')));
+  Future<void> _openItem(MaterialItem item) async {
+    final entry = _entries[item.id];
+    if (entry == null) return;
+    final ok = await MaterialIndex.open(entry);
+    if (!mounted) return;
+    if (!ok) {
+      _toast('无法打开：${item.name}');
+      return;
+    }
+    // 打开后刷新：使用时间变了，「最近」和排序会更新
+    await _load();
+  }
+
+  /// 点「最近」：选中并高亮那个素材（必要时清掉筛选、切到能看见的视图）。
+  void _jumpToRecent() {
+    final last = _lastUsed;
+    if (last == null) return;
+    setState(() {
+      if (_searchQuery.isNotEmpty) {
+        _searchQuery = '';
+        _topBarEpoch++;
+      }
+      _groupFilter = null;
+      if (_viewMode == MaterialViewMode.grouped || _viewMode == MaterialViewMode.type) {
+        _viewMode = MaterialViewMode.list;
+      }
+      _selectedIds
+        ..clear()
+        ..add(last.id);
+      _recentTargetId = last.id;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _recentKey.currentContext;
+      if (ctx != null) {
+        Scrollable.ensureVisible(ctx,
+            duration: const Duration(milliseconds: 250),
+            curve: Curves.easeOut,
+            alignment: 0.3);
+      }
+    });
+  }
   // 上传不再弹元数据表单，直接选文件 + 选归属
   Future<void> _showUpload() => _uploadMaterial();
 
@@ -262,7 +306,7 @@ class _MaterialsPageState extends State<MaterialsPage> {
           onNavigateToSettings: widget.onNavigateToSettings,
         ),
         Expanded(child: Column(children: [
-          MaterialTopBar(
+          MaterialTopBar(key: ValueKey(_topBarEpoch),
             allItems: _items, trashedItems: _trash,
             onSearch: (q) => setState(() => _searchQuery = q),
             onRestore: _restore, onDeleteForever: _deleteForever, onClearTrash: _clearTrash,
@@ -302,11 +346,12 @@ class _MaterialsPageState extends State<MaterialsPage> {
           style: TextStyle(fontSize: 40, fontWeight: FontWeight.w700,
               height: 48 / 40, letterSpacing: -0.8, color: AppColors.onBackground))),
         if (last != null) ...[
-          Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
-            const Text('最近使用', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, letterSpacing: 0.72, color: AppColors.outline)),
-            const SizedBox(height: 2),
-            Text(last.name, style: const TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: AppColors.onSurfaceVariant)),
-          ]),
+          RecentLink(
+            title: last.name,
+            time: last.lastOpenedAt,
+            tooltip: '定位并选中这个素材',
+            onTap: _jumpToRecent,
+          ),
           const SizedBox(width: 16),
         ],
         SizedBox(height: 40, child: FilledButton.icon(
@@ -389,7 +434,7 @@ class _MaterialsPageState extends State<MaterialsPage> {
       itemBuilder: (_, i) {
         if (i == items.length) return UploadNewMaterialGridCard(onTap: _showUpload);
         final item = items[i];
-        return MaterialGridCard(item: item,
+        return MaterialGridCard(key: item.id == _recentTargetId ? _recentKey : null, item: item,
           batchMode: _batchMode, selected: _selectedIds.contains(item.id),
           onSelectToggle: () => _toggleSel(item.id),
           onTap: () => _openItem(item), onDoubleTap: () => _openItem(item),
@@ -400,7 +445,7 @@ class _MaterialsPageState extends State<MaterialsPage> {
   Widget _buildList(List<MaterialItem> items) {
     return Column(children: [
       ...items.map((item) => Padding(padding: const EdgeInsets.only(bottom: 12),
-        child: MaterialListRow(item: item,
+        child: MaterialListRow(key: item.id == _recentTargetId ? _recentKey : null, item: item,
           batchMode: _batchMode, selected: _selectedIds.contains(item.id),
           onSelectToggle: () => _toggleSel(item.id),
           onTap: () => _openItem(item), onDoubleTap: () => _openItem(item),

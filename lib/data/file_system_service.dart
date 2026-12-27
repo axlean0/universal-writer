@@ -156,6 +156,36 @@ class FileSystemService {
     return walk(root, 0);
   }
 
+  /// 全树里最近修改的**用户文件**（跳过系统数据文件），用于文件界面的「最近」。
+  /// 素材（作品内）也算在内。
+  static Future<FileNode?> latestModifiedFile() async {
+    final root = await rootDir();
+    FileNode? latest;
+    Future<void> walk(String dir) async {
+      for (final e in await listDirectory(dir)) {
+        final path = joinPath(dir, e.name);
+        if (e.isDirectory) {
+          await walk(path);
+          continue;
+        }
+        if (isSystemFile(e.name)) continue;
+        if (latest == null || e.modifiedAt.isAfter(latest!.modifiedAt)) {
+          latest = FileNode(
+            name: e.name,
+            path: path,
+            relativePath: _relative(root, path),
+            isDirectory: false,
+            size: e.size,
+            modifiedAt: e.modifiedAt,
+          );
+        }
+      }
+    }
+
+    await walk(root);
+    return latest;
+  }
+
   static Future<int> _sizeOf(String dir) async {
     final entries = await listDirectory(dir);
     var total = 0;

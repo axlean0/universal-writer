@@ -41,7 +41,15 @@ class _MaterialGridCardState extends State<MaterialGridCard> {
           onTap: widget.batchMode ? widget.onSelectToggle : widget.onTap,
           onDoubleTap: widget.onDoubleTap,
           onLongPress: widget.onLongPress,
-          child: Column(children: [
+          child: Container(
+            decoration: widget.selected
+                ? BoxDecoration(
+                    color: AppColors.primary.withAlpha(10),
+                    borderRadius: BorderRadius.circular(AppRadius.lg),
+                    border: Border.all(color: AppColors.primary, width: 1.5),
+                  )
+                : null,
+            child: Column(children: [
             Stack(children: [
               Container(
                 height: 180,
@@ -73,6 +81,7 @@ class _MaterialGridCardState extends State<MaterialGridCard> {
               ]),
             ),
           ]),
+          ),
         ),
       ),
     );
@@ -159,8 +168,11 @@ class MaterialListRow extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           decoration: BoxDecoration(
-            color: Colors.white, borderRadius: BorderRadius.circular(AppRadius.lg),
-            border: Border.all(color: AppColors.outlineVariant),
+            color: selected ? AppColors.primary.withAlpha(10) : Colors.white,
+            borderRadius: BorderRadius.circular(AppRadius.lg),
+            border: Border.all(
+                color: selected ? AppColors.primary : AppColors.outlineVariant,
+                width: selected ? 1.5 : 1),
           ),
           child: Row(children: [
             _materialThumb(item, size: 40, color: AppColors.primary),

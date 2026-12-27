@@ -46,7 +46,15 @@ class _FileGridCardState extends State<FileGridCard> {
           onTap: widget.batchMode ? widget.onSelectToggle : widget.onTap,
           onDoubleTap: widget.onDoubleTap,
           onLongPress: widget.onLongPress,
-          child: Column(
+          child: Container(
+            decoration: widget.selected
+                ? BoxDecoration(
+                    color: AppColors.primary.withAlpha(10),
+                    borderRadius: BorderRadius.circular(AppRadius.lg),
+                    border: Border.all(color: AppColors.primary, width: 1.5),
+                  )
+                : null,
+            child: Column(
             children: [
               Stack(
                 children: [
@@ -85,6 +93,7 @@ class _FileGridCardState extends State<FileGridCard> {
             ),
           ],
         ),
+      ),
       ),
     ),
 );
@@ -138,9 +147,11 @@ class FileListRow extends StatelessWidget {
         child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: selected ? AppColors.primary.withAlpha(10) : Colors.white,
           borderRadius: BorderRadius.circular(AppRadius.lg),
-          border: Border.all(color: AppColors.outlineVariant),
+          border: Border.all(
+              color: selected ? AppColors.primary : AppColors.outlineVariant,
+              width: selected ? 1.5 : 1),
         ),
         child: Row(children: [
           Icon(_iconForType(), size: 32, color: AppColors.primary),

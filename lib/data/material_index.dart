@@ -12,6 +12,7 @@ import '../models/material_item.dart';
 import 'file_system_service.dart';
 import 'import_bridge.dart';
 import 'io_adapter.dart';
+import 'material_usage_store.dart';
 import 'project_storage.dart';
 
 class MaterialEntry {
@@ -24,13 +25,17 @@ class MaterialEntry {
   final DateTime modifiedAt;
   final MaterialType type;
 
-  const MaterialEntry({
+  /// 最近真实打开时间（没有记录时为空）。
+  final DateTime? lastUsedAt;
+
+  MaterialEntry({
     required this.name,
     required this.path,
     required this.source,
     required this.size,
     required this.modifiedAt,
     required this.type,
+    this.lastUsedAt,
   });
 
   MaterialItem toItem() => MaterialItem(
@@ -40,7 +45,7 @@ class MaterialEntry {
         group: source,
         size: size,
         uploadedAt: modifiedAt,
-        lastOpenedAt: modifiedAt,
+        lastOpenedAt: lastUsedAt ?? modifiedAt,
       );
 }
 
@@ -77,6 +82,7 @@ class MaterialIndex {
   /// 扫全部素材：作品内 + 全局。
   static Future<List<MaterialEntry>> scan() async {
     final entries = <MaterialEntry>[];
+    final usage = await MaterialUsageStore.load();
 
     // 作品内素材
     final booksRoot = await ProjectStorage.booksRoot();
@@ -86,13 +92,15 @@ class MaterialIndex {
       if (!await pathExists(matDir)) continue;
       for (final row in await listDirectory(matDir)) {
         if (row.isDirectory) continue;
+        final path = joinPath(matDir, row.name);
         entries.add(MaterialEntry(
           name: row.name,
-          path: joinPath(matDir, row.name),
+          path: path,
           source: name,
           size: row.size,
           modifiedAt: row.modifiedAt,
           type: typeOf(row.name),
+          lastUsedAt: usage[path],
         ));
       }
     }
@@ -102,13 +110,15 @@ class MaterialIndex {
     if (await pathExists(global)) {
       for (final row in await listDirectory(global)) {
         if (row.isDirectory) continue;
+        final path = joinPath(global, row.name);
         entries.add(MaterialEntry(
           name: row.name,
-          path: joinPath(global, row.name),
+          path: path,
           source: '未归属',
           size: row.size,
           modifiedAt: row.modifiedAt,
           type: typeOf(row.name),
+          lastUsedAt: usage[path],
         ));
       }
     }
@@ -164,10 +174,16 @@ class MaterialIndex {
 
   /// 用系统默认程序打开素材（走原生 ShellExecute，最可靠）。
   static Future<bool> open(MaterialEntry entry) async {
-    final ok = await ImportBridge.openPath(entry.path);
-    if (ok) return true;
-    // 原生通道不可用时退回旧方式
-    return openInSystemFileManager(entry.path);
+    var ok = await ImportBridge.openPath(entry.path);
+    if (!ok) {
+      // 原生通道不可用时退回旧方式
+      ok = await openInSystemFileManager(entry.path);
+    }
+    if (ok) {
+      // 记录真实打开时间，供「最近」使用
+      await MaterialUsageStore.recordOpened(entry.path);
+    }
+    return ok;
   }
 
   /// 当前可上传到的作品名列表（用于上传时选择归属）。
