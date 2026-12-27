@@ -702,17 +702,18 @@ class _BookDetailDialog extends StatelessWidget {
                     splashRadius: 16, color: AppColors.outline),
               ]),
               const SizedBox(height: 24),
-              _detailRow('作品名称', book.title),
+              _detailRow('名称', book.title),
               _detailRow(
-                '作品简介',
+                '简介',
                 book.description.trim().isEmpty
                     ? '（还没有简介）'
                     : (book.description.trim().length > 100
                         ? '${book.description.trim().substring(0, 100)}…'
                         : book.description.trim()),
               ),
-              _detailRow('作品类型', book.type == BookType.book ? '书籍' : '文章'),
+              _detailRow('类型', book.type == BookType.book ? '书籍' : '文章'),
               _detailRow('字数', '${book.wordCount}'),
+              _detailRow('分组', book.group.isEmpty ? '未分类' : book.group),
               _detailRowChild(
                 '占用空间',
                 FutureBuilder<int>(
@@ -727,8 +728,6 @@ class _BookDetailDialog extends StatelessWidget {
                   },
                 ),
               ),
-              _detailRow('创建时间', '${book.createdAt.year}-${book.createdAt.month.toString().padLeft(2, '0')}-${book.createdAt.day.toString().padLeft(2, '0')}'),
-              _detailRow('分组', book.group.isEmpty ? '未分类' : book.group),
               _detailRow('存储位置', storagePath.isEmpty ? '未找到作品文件夹' : storagePath),
             ]),
           ),

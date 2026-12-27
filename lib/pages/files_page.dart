@@ -62,11 +62,9 @@ class _FilesPageState extends State<FilesPage> {
 
   bool get _atRoot => _currentDir == _rootDir;
 
-  /// 面包屑：全部作品 / book_001 / 素材
+  /// 面包屑：只列根目录以下的层级（根由大标题「全部文件」代替）
   List<({String label, String path})> get _crumbs {
-    final crumbs = <({String label, String path})>[
-      (label: '全部作品', path: _rootDir),
-    ];
+    final crumbs = <({String label, String path})>[];
     final current = _currentDir;
     if (current == null || current == _rootDir) return crumbs;
 
@@ -137,11 +135,17 @@ class _FilesPageState extends State<FilesPage> {
     });
   }
 
-  Widget _buildBreadcrumb(FileNode? last) {
+  Widget _buildBreadcrumb() {
     final crumbs = _crumbs;
+    if (crumbs.isEmpty) return const SizedBox.shrink();
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(children: [
+        // 大标题「全部文件」就是根目录，这里直接从 / 开始接子层级
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 8),
+          child: Text('/', style: TextStyle(fontSize: 16, color: AppColors.outline)),
+        ),
         for (var i = 0; i < crumbs.length; i++) ...[
           if (i > 0)
             const Padding(
@@ -749,13 +753,17 @@ class _FilesPageState extends State<FilesPage> {
   Widget _buildHeader(FileNode? last) {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-        // 页面标题：和写作/素材界面统一（40 号粗体），面包屑放在标题右边
-        const Text('全部文件',
-            style: TextStyle(fontSize: 40, fontWeight: FontWeight.w700,
-                height: 48 / 40, letterSpacing: -0.8,
-                color: AppColors.onBackground)),
+        // 「全部文件」就是根目录：点它回到根目录（按作者要求不加任何交互动效）
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: _atRoot ? null : () => _goto(_rootDir),
+          child: const Text('全部文件',
+              style: TextStyle(fontSize: 40, fontWeight: FontWeight.w700,
+                  height: 48 / 40, letterSpacing: -0.8,
+                  color: AppColors.onBackground)),
+        ),
         const SizedBox(width: 16),
-        Expanded(child: _buildBreadcrumb(last)),
+        Expanded(child: _buildBreadcrumb()),
         if (last != null) ...[
           RecentLink(
             title: last.name,
