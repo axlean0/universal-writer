@@ -138,4 +138,36 @@ void main() {
     expect(StatsStore.firstRecordDay(bookId: 'b2'), DateTime(2026, 10, 1));
     expect(StatsStore.firstRecordDay(bookId: 'missing'), isNull);
   });
+
+  test('按小时记录：字数/时长能按当前小时查到，写盘后还在', () async {
+    await StatsStore.recordTotalWords('b1', 70);
+    await StatsStore.addMinutes('b1', 20);
+    final hour = DateTime.now().hour;
+    expect(StatsStore.wordsAtHour(DateTime.now(), hour, bookId: 'b1'), 70);
+    expect(StatsStore.minutesAtHour(DateTime.now(), hour, bookId: 'b1'), 20);
+
+    final file = io.joinPath(io.debugRootOverride!, StatsStore.fileName);
+    expect(File(file).readAsStringSync(), contains('hourWords'));
+    expect(File(file).readAsStringSync(), contains('hourMinutes'));
+
+    StatsStore.debugReset();
+    await StatsStore.ensureLoaded();
+    expect(StatsStore.wordsAtHour(DateTime.now(), hour, bookId: 'b1'), 70);
+    expect(StatsStore.minutesAtHour(DateTime.now(), hour, bookId: 'b1'), 20);
+  });
+
+  test('老数据没有按小时拆分时，差额补到 0 点（合计仍对得上）', () async {
+    final file = io.joinPath(io.debugRootOverride!, StatsStore.fileName);
+    final today = StatsStore.dayKey(DateTime.now());
+    await io.writeTextFile(
+      file,
+      '{"version":1,"books":{"b1":{"totalWords":300,"days":{'
+      '"$today":{"words":300,"minutes":15}'
+      '}}}}',
+    );
+    StatsStore.debugReset();
+    await StatsStore.ensureLoaded();
+    expect(StatsStore.wordsAtHour(DateTime.now(), 0, bookId: 'b1'), 300);
+    expect(StatsStore.minutesAtHour(DateTime.now(), 0, bookId: 'b1'), 15);
+  });
 }

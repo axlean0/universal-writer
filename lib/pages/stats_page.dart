@@ -44,6 +44,9 @@ class _StatsPageState extends State<StatsPage> {
   /// 热力图统计近几周。
   static const int _heatWeeks = 10;
 
+  /// 「总字数」是否展开成精确数字（点一下切换，不加交互动效）。
+  bool _showExactTotalWords = false;
+
   bool get _isWords => _metricIndex == 0;
 
   /// 图表里「时长」用分钟显示，更直观。
@@ -106,7 +109,7 @@ class _StatsPageState extends State<StatsPage> {
   /// 当前时间范围（日/周/月/年/历史）下各桶的起始日。
   /// 日=当天；周=本周周一到今天；月=本月 1 号到今天；
   /// 年=今年 1 月到本月；历史=从第一条记录所在月起（跨度太长按年）。
-  List<DateTime> get _buckets {
+  List<DateTime> get _dateBuckets {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     switch (_timeIndex) {
@@ -147,10 +150,10 @@ class _StatsPageState extends State<StatsPage> {
   }
 
   /// 历史视图是否因为跨度太长而按年合并（>24 个月）。
-  bool get _historyYearly => _timeIndex == 4 && _buckets.length > 24;
+  bool get _historyYearly => _timeIndex == 4 && _dateBuckets.length > 24;
 
   DateTime _bucketEnd(DateTime start, int index) {
-    final buckets = _buckets;
+    final buckets = _dateBuckets;
     if (index + 1 < buckets.length) return buckets[index + 1];
     // 最后一个桶到今天为止
     final now = DateTime.now();
@@ -177,9 +180,20 @@ class _StatsPageState extends State<StatsPage> {
     return total;
   }
 
-  /// 当前尺度 × 当前指标下的 7 个真实取值。
+  /// 当前范围 × 当前指标的原始取值。
+  /// 日视图按小时（0 点到当前小时）；其余范围按日期桶求和。
   List<double> get _bucketValues {
-    final buckets = _buckets;
+    if (_timeIndex == 0) {
+      final now = DateTime.now();
+      return [
+        for (var h = 0; h <= now.hour; h++)
+          (_isWords
+                  ? StatsStore.wordsAtHour(now, h, bookId: _bookFilter)
+                  : StatsStore.minutesAtHour(now, h, bookId: _bookFilter))
+              .toDouble(),
+      ];
+    }
+    final buckets = _dateBuckets;
     return [
       for (var i = 0; i < buckets.length; i++)
         (_isWords
@@ -187,6 +201,15 @@ class _StatsPageState extends State<StatsPage> {
                 : _sumMinutes(buckets[i], _bucketEnd(buckets[i], i)))
             .toDouble(),
     ];
+  }
+
+  /// 当前范围的横轴标签（日=小时，其余按日期）。
+  List<String> get _bucketLabels {
+    if (_timeIndex == 0) {
+      final hour = DateTime.now().hour;
+      return [for (var h = 0; h <= hour; h++) '$h时'];
+    }
+    return [for (final d in _dateBuckets) _labelFor(d)];
   }
 
   /// 折线/柱状图要的是 0~1 的归一化值。
@@ -221,13 +244,14 @@ class _StatsPageState extends State<StatsPage> {
   }
 
   String get _dateRange {
-    final buckets = _buckets;
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
+    if (_timeIndex == 0) {
+      return '${today.year}年${today.month}月${today.day}日（按小时）';
+    }
+    final buckets = _dateBuckets;
     final first = buckets.first;
     switch (_timeIndex) {
-      case 0:
-        return '${first.year}年${first.month}月${first.day}日';
       case 1:
       case 2:
         return '${first.month}月${first.day}日 - ${today.month}月${today.day}日';
@@ -293,13 +317,19 @@ class _StatsPageState extends State<StatsPage> {
                       LayoutBuilder(builder: (ctx, constraints) {
                         if (constraints.maxWidth > 800) {
                           return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            Expanded(flex: 5, child: _buildHeatmap()),
+                            SizedBox(width: 320, child: _buildHeatmap()),
                             const SizedBox(width: 24),
-                            Expanded(flex: 4, child: _buildRankings()),
+                            Expanded(child: _buildRankings()),
                           ]);
                         }
                         return Column(children: [
-                          _buildHeatmap(),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 320),
+                              child: _buildHeatmap(),
+                            ),
+                          ),
                           const SizedBox(height: 24),
                           _buildRankings(),
                         ]);
@@ -342,9 +372,14 @@ class _StatsPageState extends State<StatsPage> {
 
   Widget _buildStatCards() {
     final cards = [
-      ('总字数', _formatCount(_totalWords), '字', Icons.text_fields),
-      ('今日新增', _formatCount(_todayWords), '字', Icons.today),
+      (
+        '总字数',
+        _showExactTotalWords ? '$_totalWords' : _formatCount(_totalWords),
+        '字',
+        Icons.text_fields
+      ),
       ('总作品数', '${_books.length}', '部', Icons.menu_book),
+      ('今日新增', _formatCount(_todayWords), '字', Icons.today),
       ('连续创作天数', '$_streak', '天', Icons.whatshot),
       ('累计时长', _formatHours(_totalMinutes), '小时', Icons.timer),
     ];
@@ -366,7 +401,7 @@ class _StatsPageState extends State<StatsPage> {
         itemCount: cards.length,
         itemBuilder: (_, i) {
         final (label, value, unit, icon) = cards[i];
-        return Container(
+        final card = Container(
           padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
               color: Colors.white,
@@ -382,14 +417,29 @@ class _StatsPageState extends State<StatsPage> {
                   Icon(icon, size: 20, color: AppColors.outline),
                 ]),
                 Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                  Text(value, style: const TextStyle(fontSize: 30,
-                      fontWeight: FontWeight.w700, color: AppColors.primary)),
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.bottomLeft,
+                      child: Text(value, style: const TextStyle(fontSize: 30,
+                          fontWeight: FontWeight.w700, color: AppColors.primary)),
+                    ),
+                  ),
                   const SizedBox(width: 4),
                   Padding(padding: const EdgeInsets.only(bottom: 3),
                       child: Text(unit, style: const TextStyle(fontSize: 15, color: AppColors.secondary))),
                 ]),
               ]),
         );
+        // 「总字数」点一下切换精确数字；按作者要求不加悬停/点击动效
+        if (i == 0) {
+          return GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => setState(() => _showExactTotalWords = !_showExactTotalWords),
+            child: card,
+          );
+        }
+        return card;
       },
       );
     });
@@ -582,7 +632,7 @@ class _StatsPageState extends State<StatsPage> {
     } else {
       summary = '$periodName峰值 ${_formatBucketValue(peak)} $_trendUnit · 合计 ${_formatBucketValue(total)} $_trendUnit';
     }
-    final labels = [for (final d in _buckets) _labelFor(d)];
+    final labels = _bucketLabels;
     final normalized = _normalized(values);
     return Container(
       padding: const EdgeInsets.all(24),
@@ -653,22 +703,19 @@ class _StatsPageState extends State<StatsPage> {
     return AppColors.secondary.withAlpha(55);
   }
 
-  Widget _heatBox(_HeatCell c, int maxValue) {
+  Widget _heatBox(_HeatCell c, int maxValue, double cell, double gap) {
+    final margin = EdgeInsets.only(right: gap, bottom: gap);
     if (c.future) {
       // 未来日期占位：保持和过去格子一样的尺寸/间距，格子才不会被挤歪
-      return Container(
-        width: 18,
-        height: 18,
-        margin: const EdgeInsets.only(right: 4, bottom: 4),
-      );
+      return Container(width: cell, height: cell, margin: margin);
     }
     return Tooltip(
       message: '${c.day.month}/${c.day.day} · ${c.value} $_trendUnit',
       waitDuration: const Duration(milliseconds: 250),
       child: Container(
-        width: 18,
-        height: 18,
-        margin: const EdgeInsets.only(right: 4, bottom: 4),
+        width: cell,
+        height: cell,
+        margin: margin,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(3),
           color: _heatColor(c.value, maxValue),
@@ -713,21 +760,27 @@ class _StatsPageState extends State<StatsPage> {
           ],
         ),
         const SizedBox(height: 16),
-        // 横向可滚动，窄窗口不挤坏
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (var w = 0; w < _heatWeeks; w++)
-                Column(
-                  children: [
-                    for (var d = 0; d < 7; d++) _heatBox(cells[w * 7 + d], maxValue),
-                  ],
-                ),
-            ],
-          ),
-        ),
+        // 格子按卡片宽度均分，把模块填满；窄窗口横向可滚动
+        LayoutBuilder(builder: (ctx, constraints) {
+          const gap = 4.0;
+          final cell = ((constraints.maxWidth - gap * (_heatWeeks - 1)) / _heatWeeks)
+              .clamp(12.0, 40.0);
+          return SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (var w = 0; w < _heatWeeks; w++)
+                  Column(
+                    children: [
+                      for (var d = 0; d < 7; d++)
+                        _heatBox(cells[w * 7 + d], maxValue, cell, gap),
+                    ],
+                  ),
+              ],
+            ),
+          );
+        }),
       ]),
     );
   }
@@ -736,7 +789,7 @@ class _StatsPageState extends State<StatsPage> {
 
   /// 作品排行榜：按真实字数排。
   Widget _buildRankings() {
-    final top = _books.take(4).toList();
+    final top = _books.take(5).toList();
     final maxWords = top.isEmpty ? 1 : max(top.first.words, 1);
     return Container(
       padding: const EdgeInsets.all(24),
@@ -884,17 +937,33 @@ class _TrendChartPainter extends CustomPainter {
     if (maxLabel != '0') drawYLabel(maxLabel, padT);
 
     if (n == 1) {
-      // 单天（日视图）：画一根居中的柱
-      if (data[0] > 0) {
-        final x = xFor(0);
-        final top = yFor(data[0]);
-        final barWidth = min(64.0, (w - padL - padR) * 0.4);
-        final rect = RRect.fromRectAndRadius(
-          Rect.fromLTRB(x - barWidth / 2, top, x + barWidth / 2, padT + ch),
-          const Radius.circular(6),
-        );
-        canvas.drawRRect(rect, Paint()..color = AppColors.secondary.withAlpha(190));
-      }
+      // 只有一个数据点（例如凌晨 0 点的日视图、月初的周视图）：
+      // 同样用折线风格（水平线 + 圆点），不单独画柱状图
+      final y = yFor(data[0]);
+      final areaPath = Path()
+        ..moveTo(padL, padT + ch)
+        ..lineTo(padL, y)
+        ..lineTo(w - padR, y)
+        ..lineTo(w - padR, padT + ch)
+        ..close();
+      final gradient = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [AppColors.primaryContainer.withAlpha(40), AppColors.primaryContainer.withAlpha(0)],
+      );
+      canvas.drawPath(areaPath,
+          Paint()..shader = gradient.createShader(Rect.fromLTWH(0, padT, w, ch)));
+      canvas.drawLine(
+          Offset(padL, y),
+          Offset(w - padR, y),
+          Paint()
+            ..color = AppColors.secondary
+            ..strokeWidth = 2
+            ..strokeCap = StrokeCap.round);
+      final x = xFor(0);
+      canvas.drawCircle(Offset(x, y), 3, Paint()..color = Colors.white);
+      canvas.drawCircle(Offset(x, y), 3,
+          Paint()..color = AppColors.secondary..style = PaintingStyle.stroke..strokeWidth = 1.5);
     } else {
       final points = [for (var i = 0; i < n; i++) Offset(xFor(i), yFor(data[i]))];
 

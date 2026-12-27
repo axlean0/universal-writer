@@ -21,7 +21,18 @@ class DayRecord {
   int words;
   int minutes;
 
-  DayRecord({this.words = 0, this.minutes = 0});
+  /// 按小时拆分的字数/时长（0~23 点），供「日」视图画按小时的折线。
+  /// 老数据没有这一层，查询时返回 0。
+  final Map<int, int> hourWords;
+  final Map<int, int> hourMinutes;
+
+  DayRecord({
+    this.words = 0,
+    this.minutes = 0,
+    Map<int, int>? hourWords,
+    Map<int, int>? hourMinutes,
+  })  : hourWords = hourWords ?? <int, int>{},
+        hourMinutes = hourMinutes ?? <int, int>{};
 }
 
 class BookRecord {
@@ -76,10 +87,37 @@ class StatsStore {
         if (days is Map) {
           days.forEach((d, v) {
             if (d is! String || v is! Map) return;
-            record.days[d] = DayRecord(
+            final day = DayRecord(
               words: (v['words'] as num?)?.toInt() ?? 0,
               minutes: (v['minutes'] as num?)?.toInt() ?? 0,
             );
+            void readHours(String key, Map<int, int> target) {
+              final rawHours = v[key];
+              if (rawHours is! Map) return;
+              rawHours.forEach((h, n) {
+                final hour = int.tryParse('$h');
+                final value = (n as num?)?.toInt();
+                if (hour == null || value == null) return;
+                if (hour < 0 || hour > 23) return;
+                target[hour] = (target[hour] ?? 0) + value;
+              });
+            }
+
+            readHours('hourWords', day.hourWords);
+            readHours('hourMinutes', day.hourMinutes);
+            // 老数据只有当天/分钟总数、没有按小时拆分：
+            // 把差额记到 0 点，保证按小时折线的合计和每日总数一致。
+            final hwSum =
+                day.hourWords.values.fold<int>(0, (s, v) => s + v);
+            if (hwSum != day.words) {
+              day.hourWords[0] = (day.hourWords[0] ?? 0) + (day.words - hwSum);
+            }
+            final hmSum =
+                day.hourMinutes.values.fold<int>(0, (s, v) => s + v);
+            if (hmSum != day.minutes) {
+              day.hourMinutes[0] = (day.hourMinutes[0] ?? 0) + (day.minutes - hmSum);
+            }
+            record.days[d] = day;
           });
         }
         _books[key] = record;
@@ -96,7 +134,18 @@ class StatsStore {
         'totalWords': record.totalWords,
         'days': {
           for (final e in record.days.entries)
-            e.key: {'words': e.value.words, 'minutes': e.value.minutes},
+            e.key: {
+              'words': e.value.words,
+              'minutes': e.value.minutes,
+              if (e.value.hourWords.isNotEmpty)
+                'hourWords': {
+                  for (final h in e.value.hourWords.entries) '${h.key}': h.value
+                },
+              if (e.value.hourMinutes.isNotEmpty)
+                'hourMinutes': {
+                  for (final h in e.value.hourMinutes.entries) '${h.key}': h.value
+                },
+            },
         },
       };
     });
@@ -119,9 +168,11 @@ class StatsStore {
     // 没有变化就不写盘，避免每次防抖保存都多写一个文件
     if (delta == 0 && existing != null) return;
     if (delta != 0) {
-      final key = dayKey(DateTime.now());
+      final now = DateTime.now();
+      final key = dayKey(now);
       final day = record.days.putIfAbsent(key, () => DayRecord());
       day.words += delta;
+      day.hourWords[now.hour] = (day.hourWords[now.hour] ?? 0) + delta;
     }
     await _persist();
   }
@@ -131,9 +182,11 @@ class StatsStore {
     if (minutes <= 0) return;
     await _ensureLoaded();
     final record = _books.putIfAbsent(bookId, () => BookRecord());
-    final key = dayKey(DateTime.now());
+    final now = DateTime.now();
+    final key = dayKey(now);
     final day = record.days.putIfAbsent(key, () => DayRecord());
     day.minutes += minutes;
+    day.hourMinutes[now.hour] = (day.hourMinutes[now.hour] ?? 0) + minutes;
     await _persist();
   }
 
@@ -174,6 +227,14 @@ class StatsStore {
   /// 某一天的写作时长（分钟）；[bookId] 为空 = 全部作品。
   static int minutesOn(DateTime day, {String? bookId}) =>
       _pick(bookId, (r) => r.days[dayKey(day)]?.minutes ?? 0);
+
+  /// 某天某个小时（0~23）的字数；[bookId] 为空 = 全部作品。
+  static int wordsAtHour(DateTime day, int hour, {String? bookId}) => _pick(
+      bookId, (r) => r.days[dayKey(day)]?.hourWords[hour] ?? 0);
+
+  /// 某天某个小时（0~23）的写作时长（分钟）；[bookId] 为空 = 全部作品。
+  static int minutesAtHour(DateTime day, int hour, {String? bookId}) => _pick(
+      bookId, (r) => r.days[dayKey(day)]?.hourMinutes[hour] ?? 0);
 
   /// 从今天往回数，连续有产出（写了字或写了时长）的天数。
   /// [bookId] 为空 = 全部作品合起来算。

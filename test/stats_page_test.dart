@@ -66,6 +66,11 @@ void main() {
 
       // 作品选择弹窗（只在宽屏验证一次交互）
       if (size.width == 1280) {
+        // 卡片顺序：总字数 → 总作品数 → 今日新增 → 连续 → 累计时长
+        final xWords = tester.getTopLeft(find.text('总字数')).dx;
+        final xBooks = tester.getTopLeft(find.text('总作品数')).dx;
+        final xToday = tester.getTopLeft(find.text('今日新增')).dx;
+        expect(xWords < xBooks && xBooks < xToday, isTrue);
         await tester.tap(find.text('全部作品'));
         await tester.pumpAndSettle();
         expect(find.text('选择作品'), findsOneWidget);
@@ -113,7 +118,7 @@ void main() {
     // 连续 1 天
     expect(find.text('1'), findsOneWidget);
     // 趋势图上方给出真实合计
-    expect(find.textContaining('今日：500 字'), findsOneWidget);
+    expect(find.textContaining('500 字'), findsWidgets);
 
     // 时间范围切换：日 -> 周 -> 月 -> 年 -> 历史 都不报错
     for (final label in ['周', '月', '年', '历史']) {
@@ -174,6 +179,49 @@ void main() {
     expect(find.textContaining('正在查看《作品A》'), findsOneWidget);
     // 选完后下拉按钮显示当前作品
     expect(find.text('作品A'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('总字数点击切换精确数字，不加交互动效', (tester) async {
+    final tempRoot = Directory.systemTemp.createTempSync('uw_stats_toggle_test_');
+    io.debugRootOverride =
+        '${tempRoot.path}${Platform.pathSeparator}UniversalWriter';
+    StatsStore.debugReset();
+    addTearDown(() {
+      io.debugRootOverride = null;
+      StatsStore.debugReset();
+      if (tempRoot.existsSync()) tempRoot.deleteSync(recursive: true);
+    });
+
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.runAsync(() async {
+      await StatsStore.recordTotalWords('b1', 12345);
+    });
+
+    await tester.pumpWidget(const MaterialApp(home: StatsPage()));
+    await tester.runAsync(() async {
+      await Future.delayed(const Duration(milliseconds: 80));
+    });
+    await tester.pumpAndSettle();
+
+    // 默认缩写：总字数 + 今日新增 都是 1.2k
+    expect(find.text('1.2k'), findsNWidgets(2));
+    expect(find.text('12345'), findsNothing);
+
+    await tester.tap(find.text('总字数'));
+    await tester.pumpAndSettle();
+    expect(find.text('12345'), findsOneWidget);
+    expect(find.text('1.2k'), findsOneWidget);
+
+    // 再点一次切回缩写
+    await tester.tap(find.text('总字数'));
+    await tester.pumpAndSettle();
+    expect(find.text('1.2k'), findsNWidgets(2));
+    expect(find.text('12345'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }
