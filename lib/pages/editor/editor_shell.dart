@@ -108,6 +108,7 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
         return _graphPlaceholder();
       case EditorPaneMode.dramaOutline:
         return DramaOutlinePage(
+          expandWidth: _c.isFocus,
           chapter: _c.activeChapter,
           volume: _c.activeVolume,
           readOnly: _c.readOnly,
@@ -134,6 +135,7 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
       key: _editorKey,
       chapter: chapter,
       readOnly: _c.readOnly,
+      expandWidth: _c.isFocus,
       onWordCountChanged: (count) => _c.setWordCount(count),
       onEdited: () => DocumentStore.i.markDirty(),
       onTextCommitted: (beforeTitle, beforeBody, afterTitle, afterBody) {

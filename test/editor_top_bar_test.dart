@@ -74,6 +74,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull, reason: '窄窗口下不应溢出');
     await tester.binding.setSurfaceSize(null);
+    await tester.pumpAndSettle();
+
+    // 切回「查找」：替换输入区应消失
+    await tester.tap(find.text('查找'));
+    await tester.pumpAndSettle();
+    expect(find.text('替换选中（0）'), findsNothing);
+    expect(find.text('范围'), findsOneWidget, reason: '切回查找后面板应还开着');
 
     // 点空白处收起
     await tester.tapAt(const Offset(600, 560));
@@ -247,6 +254,69 @@ void main() {
 
     expect(changed, ['c3']);
     expect(find.text('范围'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('搜索框很窄时：面板保底 320 宽，范围选项和查找/替换仍可点', (tester) async {
+    tester.view.physicalSize = const Size(800, 700);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final searchCtrl = TextEditingController();
+    final replaceCtrl = TextEditingController();
+    final scopes = <SearchScope>[];
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Align(
+          alignment: Alignment.topCenter,
+          child: SizedBox(
+            width: 280,
+            child: EditorTopBar(
+              searchCtrl: searchCtrl,
+              replaceCtrl: replaceCtrl,
+              searchHits: const [],
+              searchTruncated: 0,
+              searchScope: SearchScope.work,
+              volumes: const [],
+              currentVolumeTitle: '当前卷',
+              onSearch: (_) {},
+              onScopeChanged: scopes.add,
+              onScopeVolumeChanged: (_) {},
+              onScopeChapterChanged: (_) {},
+              onChapterFilterVolumeChanged: (_) {},
+              onJumpToHit: (_) {},
+              checkedKeys: const {},
+              onToggleChecked: (_) {},
+              onReplaceChecked: () {},
+              onReplaceAllInChapter: () {},
+            ),
+          ),
+        ),
+      ),
+    ));
+
+    await tester.tap(find.byType(TextField).first);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull, reason: '窄搜索框下面板不能溢出');
+    expect(
+      tester.getSize(find.byKey(const ValueKey('editor-search-panel'))).width,
+      greaterThanOrEqualTo(320),
+    );
+
+    // 范围选项仍可命中
+    await tester.tap(find.text('当前卷'));
+    await tester.pumpAndSettle();
+    expect(scopes, [SearchScope.volume]);
+
+    // 查找 / 替换仍可切换
+    await tester.tap(find.text('替换'));
+    await tester.pumpAndSettle();
+    expect(find.text('替换选中（0）'), findsOneWidget);
+    await tester.tap(find.text('查找'));
+    await tester.pumpAndSettle();
+    expect(find.text('替换选中（0）'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

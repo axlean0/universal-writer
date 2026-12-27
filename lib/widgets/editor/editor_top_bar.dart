@@ -197,6 +197,7 @@ class EditorTopBarState extends State<EditorTopBar> {
     return Padding(
       padding: const EdgeInsets.only(top: 8),
       child: Container(
+        key: const ValueKey('editor-search-panel'),
         constraints: const BoxConstraints(maxWidth: 672, maxHeight: 520),
         decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(AppRadius.xl),
           border: Border.all(color: AppColors.outlineVariant),
@@ -205,9 +206,15 @@ class EditorTopBarState extends State<EditorTopBar> {
           // 搜索范围 + 最右侧的 查找/替换 切换
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
-            child: Row(children: [
-              Expanded(
-                child: Wrap(
+            // 用 Wrap 而不是「Expanded + 固定宽切换器」：
+            // 窗口窄时 查找/替换 自动换到下一行，不会把范围按钮挤到只剩几十像素
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              spacing: 8,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Wrap(
                   spacing: 6,
                   runSpacing: 4,
                   crossAxisAlignment: WrapCrossAlignment.center,
@@ -233,10 +240,9 @@ class EditorTopBarState extends State<EditorTopBar> {
                       ),
                   ],
                 ),
-              ),
-              const SizedBox(width: 8),
-              _modeSwitcher(),
-            ]),
+                _modeSwitcher(),
+              ],
+            ),
           ),
           const Divider(height: 1, color: AppColors.outlineVariant),
           Flexible(
@@ -412,6 +418,7 @@ class EditorTopBarState extends State<EditorTopBar> {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 140),
               child: Text(label,
+                  key: ValueKey('scope-${scope.name}-label'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -537,6 +544,7 @@ class EditorTopBarState extends State<EditorTopBar> {
         .clamp(120.0, 320.0);
 
     final menu = Material(
+      key: const ValueKey('scope-dropdown-menu'),
       color: Colors.white,
       elevation: 8,
       shadowColor: Colors.black26,

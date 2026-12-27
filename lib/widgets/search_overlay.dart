@@ -84,9 +84,24 @@ class _SearchOverlayState extends State<SearchOverlay> {
     final box = _anchorKey.currentContext?.findRenderObject() as RenderBox?;
     final overlay = Overlay.maybeOf(context, rootOverlay: true);
     if (box == null || !box.hasSize || overlay == null) return;
+    final overlayBox = overlay.context.findRenderObject();
+    if (overlayBox is! RenderBox) return;
 
-    final origin = box.localToGlobal(Offset.zero, ancestor: overlay.context.findRenderObject());
-    final width = box.size.width;
+    final origin = box.localToGlobal(Offset.zero, ancestor: overlayBox);
+    final overlaySize = overlayBox.size;
+    // 搜索框可能被两侧栏挤得很窄（窗口变小时尤其明显）；
+    // 下拉面板保底 320 宽，避免范围选项和「查找/替换」被压成一团点不到。
+    const minPanelWidth = 320.0;
+    final desiredWidth =
+        box.size.width < minPanelWidth ? minPanelWidth : box.size.width;
+    final maxWidth =
+        overlaySize.width - 16 < 0 ? 0.0 : overlaySize.width - 16;
+    final width = desiredWidth > maxWidth ? maxWidth : desiredWidth;
+    var left = origin.dx;
+    if (left + width > overlaySize.width - 8) {
+      left = overlaySize.width - width - 8;
+    }
+    if (left < 8) left = 8;
     final top = origin.dy + box.size.height + widget.offset;
 
     _entry = OverlayEntry(
@@ -94,7 +109,7 @@ class _SearchOverlayState extends State<SearchOverlay> {
         // 不加全屏遮挡层：收起面板交给各界面自己的 TapRegion / 焦点逻辑，
         // 否则点顶栏上的「替换」按钮会被当成"点外面"而收起面板。
         Positioned(
-          left: origin.dx,
+          left: left,
           top: top,
           width: width,
           child: TapRegion(

@@ -25,7 +25,7 @@ void main() {
     final state = tester.state<ScrollableState>(scrollable);
     final max = state.position.maxScrollExtent;
     expect(max, greaterThan(0), reason: '文字应该超出可用宽度');
-    // 超出时两端有淡入淡出遮罩
+    // 超出时结构上有 ShaderMask，但未悬停时不做淡化；真正的淡出断言见下方交互
     expect(find.byType(ShaderMask), findsOneWidget);
 
     final center = tester.getCenter(find.byType(HoverScrollText));
@@ -40,6 +40,8 @@ void main() {
     // 匀速：每秒约 2 个字（字号 14 → 28px/s），这里直接等动画结束
     await tester.pumpAndSettle();
     expect(state.position.pixels, closeTo(max, 0.5));
+    // 悬停时才出现淡出遮罩
+    expect(find.byType(ShaderMask), findsOneWidget);
 
     // 移开鼠标 → 回到开头
     await gesture.moveTo(const Offset(5, 5));

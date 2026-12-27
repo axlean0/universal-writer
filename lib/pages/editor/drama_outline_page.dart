@@ -9,11 +9,15 @@ class DramaOutlinePage extends StatefulWidget {
   final Volume? volume;
   final bool readOnly;
 
+  /// 专注模式：文字区域自适应铺满中间工作区
+  final bool expandWidth;
+
   const DramaOutlinePage({
     super.key,
     this.chapter,
     this.volume,
     this.readOnly = false,
+    this.expandWidth = false,
   });
 
   @override
@@ -75,7 +79,8 @@ class _DramaOutlinePageState extends State<DramaOutlinePage> {
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(32, 12, 32, 32),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 672),
+          constraints: BoxConstraints(
+              maxWidth: widget.expandWidth ? double.infinity : 672),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             // Title
             Text(_title, style: const TextStyle(fontSize: 28,

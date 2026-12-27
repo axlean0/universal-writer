@@ -15,6 +15,9 @@ import '../../data/word_count.dart';
 class BodyOutlinePage extends StatefulWidget {
   final Chapter chapter;
   final bool readOnly;
+
+  /// 专注模式：不再按「设置」里的页宽限制，文字区域自适应铺满中间工作区
+  final bool expandWidth;
   final ValueChanged<int>? onWordCountChanged;
 
   /// 内容有实际改动时回调，父级据此调度落盘。
@@ -29,6 +32,7 @@ class BodyOutlinePage extends StatefulWidget {
     super.key,
     required this.chapter,
     this.readOnly = false,
+    this.expandWidth = false,
     this.onWordCountChanged,
     this.onEdited,
     this.onTextCommitted,
@@ -172,7 +176,8 @@ class BodyOutlinePageState extends State<BodyOutlinePage> {
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(32, 12, 32, 32),
         child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: settings.pageWidth),
+          constraints: BoxConstraints(
+              maxWidth: widget.expandWidth ? double.infinity : settings.pageWidth),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             TextField(
               controller: _titleCtrl,
