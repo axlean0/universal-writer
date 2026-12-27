@@ -186,6 +186,9 @@ class FileSystemService {
     return latest;
   }
 
+  /// 某个目录（含子目录）的总大小，供作品详情显示占用空间。
+  static Future<int> directorySize(String dir) => _sizeOf(dir);
+
   static Future<int> _sizeOf(String dir) async {
     final entries = await listDirectory(dir);
     var total = 0;

@@ -55,6 +55,9 @@ class StatsStore {
   static Future<String> _filePath() async =>
       joinPath(await resolveWorkspaceRoot(), fileName);
 
+  /// 确保统计文件已读进内存（界面要显示真实数据前先调它）。
+  static Future<void> ensureLoaded() => _ensureLoaded();
+
   static Future<void> _ensureLoaded() async {
     if (_loaded) return;
     _loaded = true;

@@ -87,4 +87,14 @@ void main() {
     await StatsStore.syncTotals({'book_009': 1234});
     expect(StatsStore.totalWords, 1234);
   });
+
+  test('ensureLoaded：只把磁盘统计读进内存，供书架显示', () async {
+    await StatsStore.recordTotalWords('book_001', 500);
+    StatsStore.debugReset();
+    expect(StatsStore.totalWords, 0);
+    await StatsStore.ensureLoaded();
+    expect(StatsStore.totalWords, 500);
+    expect(StatsStore.wordsOn(DateTime.now()), 500);
+    expect(StatsStore.streakDays, greaterThanOrEqualTo(1));
+  });
 }

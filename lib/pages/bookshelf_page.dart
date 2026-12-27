@@ -15,6 +15,9 @@ import '../widgets/group_picker.dart';
 import '../data/import_bridge.dart';
 import '../data/document_store.dart';
 import '../data/demo_seed.dart';
+import '../data/stats_store.dart';
+import '../data/file_system_service.dart' show FileSystemService;
+import '../data/size_format.dart';
 import '../widgets/sidebar.dart';
 import '../widgets/top_bar.dart';
 import '../widgets/hover_lift.dart';
@@ -55,8 +58,9 @@ class _BookshelfPageState extends State<BookshelfPage> {
   String _searchQuery = '';
 
   int get _totalWords => _books.fold(0, (sum, b) => sum + b.wordCount);
-  int get _todayWords => 1240;
-  int get _streakDays => 8;
+  // 真实统计：今日新增字数、连续有产出的天数（来自 统计.json）
+  int get _todayWords => StatsStore.wordsOn(DateTime.now());
+  int get _streakDays => StatsStore.streakDays;
 
   List<Book> get _filteredBooks {
     var list = List<Book>.from(_books);
@@ -96,6 +100,7 @@ class _BookshelfPageState extends State<BookshelfPage> {
         final moved = await BookIndex.migrate();
         if (moved.isNotEmpty) debugPrint('[迁移] ${moved.join('；')}');
       }
+      await StatsStore.ensureLoaded();
       final entries = await BookIndex.scan(force: force);
       final trash = await BookIndex.scanTrash();
       // 封面：作品文件夹下有没有 封面.png
@@ -231,41 +236,6 @@ class _BookshelfPageState extends State<BookshelfPage> {
   }
 
   /// 改书名：只改 作品.json 里的 title，目录名是作品 ID 不用动。
-  Future<void> _renameBook(Book book) async {
-    final ctrl = TextEditingController(text: book.title);
-    final name = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('重命名作品'),
-        content: TextField(controller: ctrl, autofocus: true),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
-            child: const Text('确定'),
-          ),
-        ],
-      ),
-    );
-    ctrl.dispose();
-    final newTitle = name?.trim() ?? '';
-    if (newTitle.isEmpty || newTitle == book.title) return;
-
-    final entry = _entries[book.id];
-    if (entry == null) {
-      _toast('改名失败：磁盘上找不到这部作品');
-      return;
-    }
-    // 目录名就是作品名，改名时文件夹一起改
-    final updated = await BookIndex.renameTitle(entry, newTitle);
-    if (!mounted) return;
-    if (updated == null) {
-      _toast('改名失败：目标名字不可用');
-      return;
-    }
-    await _load();
-  }
-
   void _toggleBatchMode() => setState(() { _batchMode = !_batchMode; if (!_batchMode) _selectedIds.clear(); });
   void _toggleSelection(String id) => setState(() { if (_selectedIds.contains(id)) { _selectedIds.remove(id); } else { _selectedIds.add(id); } });
   Future<void> _batchDelete() async {
@@ -284,13 +254,30 @@ class _BookshelfPageState extends State<BookshelfPage> {
         onCreate: _createWork,
         existingGroups: _books.map((b) => b.group).toSet().toList(),
       ));
+  Future<int> _entrySize(BookEntry entry) async {
+    try {
+      if (entry.isTxt) return await File(entry.txtPath!).length();
+      return await FileSystemService.directorySize(entry.dir);
+    } catch (_) {
+      return 0;
+    }
+  }
+
   void _showBookDetail(Book book) {
+    final entry = _entries[book.id];
+    final storagePath = entry == null
+        ? ''
+        : (entry.isTxt ? (entry.txtPath ?? '') : entry.dir);
+    final sizeFuture = entry == null
+        ? Future<int>.value(0)
+        : _entrySize(entry);
     showDialog(
       context: context,
       builder: (_) => _BookDetailDialog(
         book: book,
+        storagePath: storagePath,
+        sizeFuture: sizeFuture,
         onDelete: () => _deleteBook(book),
-        onRename: () => _renameBook(book),
         onEdit: () {
           Navigator.of(context).pop();
           _editBook(book);
@@ -308,6 +295,7 @@ class _BookshelfPageState extends State<BookshelfPage> {
     final result = await showDialog<_BookEditResult>(
       context: context,
       builder: (_) => _EditBookDialog(
+        initialTitle: book.title,
         initialGroup: book.group,
         initialDescription: book.description,
         initialCoverPath: _covers[book.id],
@@ -315,12 +303,25 @@ class _BookshelfPageState extends State<BookshelfPage> {
       ),
     );
     if (result == null) return;
-    final ok = await BookIndex.updateMeta(entry,
+
+    // 书名改了 → 先把文件夹改名（目录名就是作品名），后面都用改名后的目录
+    var target = entry;
+    final newTitle = result.title.trim();
+    if (newTitle.isNotEmpty && newTitle != book.title) {
+      final renamed = await BookIndex.renameTitle(entry, newTitle);
+      if (renamed == null) {
+        if (mounted) _toast('改名失败：目标名字不可用');
+        return;
+      }
+      target = renamed;
+    }
+
+    final ok = await BookIndex.updateMeta(target,
         group: result.group, description: result.description);
     if (result.coverBytes != null) {
-      await CoverService.save(entry.dir, result.coverBytes!);
+      await CoverService.save(target.dir, result.coverBytes!);
     } else if (result.removeCover) {
-      await CoverService.remove(entry.dir);
+      await CoverService.remove(target.dir);
     }
     if (!mounted) return;
     if (!ok) {
@@ -662,14 +663,19 @@ class _BookshelfPageState extends State<BookshelfPage> {
 // ── Book Detail Dialog ──
 class _BookDetailDialog extends StatelessWidget {
   final Book book;
+  final String storagePath;
+  final Future<int> sizeFuture;
   final VoidCallback onDelete;
-  final VoidCallback onRename;
   final VoidCallback? onEdit;
   const _BookDetailDialog(
       {required this.book,
+      required this.storagePath,
+      required this.sizeFuture,
       required this.onDelete,
-      required this.onRename,
       this.onEdit});
+
+  static const _valueStyle = TextStyle(
+      fontSize: 14, fontWeight: FontWeight.w400, color: AppColors.onSurface);
 
   @override
   Widget build(BuildContext context) {
@@ -706,18 +712,30 @@ class _BookDetailDialog extends StatelessWidget {
                         : book.description.trim()),
               ),
               _detailRow('作品类型', book.type == BookType.book ? '书籍' : '文章'),
-              _detailRow('占用空间', '${(book.wordCount * 0.5).toStringAsFixed(1)} KB'),
-              _detailRow('创建时间', '${book.createdAt.year}-${book.createdAt.month.toString().padLeft(2, '0')}-${book.createdAt.day.toString().padLeft(2, '0')}'),
-              _detailRow('存储位置', '本地 / ${book.group}'),
               _detailRow('字数', '${book.wordCount}'),
+              _detailRowChild(
+                '占用空间',
+                FutureBuilder<int>(
+                  future: sizeFuture,
+                  builder: (context, snap) {
+                    final text = snap.hasError
+                        ? '读取失败'
+                        : (snap.hasData
+                            ? formatStorageSize(snap.data!)
+                            : '计算中…');
+                    return Text(text, style: _valueStyle);
+                  },
+                ),
+              ),
+              _detailRow('创建时间', '${book.createdAt.year}-${book.createdAt.month.toString().padLeft(2, '0')}-${book.createdAt.day.toString().padLeft(2, '0')}'),
+              _detailRow('分组', book.group.isEmpty ? '未分类' : book.group),
+              _detailRow('存储位置', storagePath.isEmpty ? '未找到作品文件夹' : storagePath),
             ]),
           ),
           const Divider(color: AppColors.outlineVariant),
           Padding(
             padding: const EdgeInsets.all(12),
             child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-              TextButton(onPressed: () { Navigator.of(context).pop(); onRename(); }, child: const Text('重命名')),
-              const SizedBox(width: 8),
               TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('导出')),
               const SizedBox(width: 8),
               TextButton(onPressed: () { if (onEdit != null) { onEdit!(); } else { Navigator.of(context).pop(); } }, child: const Text('修改')),
@@ -734,12 +752,15 @@ class _BookDetailDialog extends StatelessWidget {
     );
   }
 
-  Widget _detailRow(String label, String value) {
+  Widget _detailRow(String label, String value) =>
+      _detailRowChild(label, Text(value, style: _valueStyle));
+
+  Widget _detailRowChild(String label, Widget value) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         SizedBox(width: 72, child: Text(label, style: const TextStyle(fontSize: 13, color: AppColors.outline))),
-        Expanded(child: Text(value, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400, color: AppColors.onSurface))),
+        Expanded(child: value),
       ]),
     );
   }
@@ -748,6 +769,8 @@ class _BookDetailDialog extends StatelessWidget {
 // ── 修改作品：分组 / 简介 ──
 
 class _BookEditResult {
+  /// 新的作品名称（改名也在这一个弹窗里完成）
+  final String title;
   final String group;
   final String description;
 
@@ -758,6 +781,7 @@ class _BookEditResult {
   final bool removeCover;
 
   const _BookEditResult({
+    required this.title,
     required this.group,
     required this.description,
     this.coverBytes,
@@ -766,11 +790,13 @@ class _BookEditResult {
 }
 
 class _EditBookDialog extends StatefulWidget {
+  final String initialTitle;
   final String initialGroup;
   final String initialDescription;
   final String? initialCoverPath;
   final List<String> existingGroups;
   const _EditBookDialog({
+    required this.initialTitle,
     required this.initialGroup,
     required this.initialDescription,
     this.initialCoverPath,
@@ -782,6 +808,7 @@ class _EditBookDialog extends StatefulWidget {
 }
 
 class _EditBookDialogState extends State<_EditBookDialog> {
+  late final TextEditingController _titleCtrl;
   late final TextEditingController _groupCtrl;
   late final TextEditingController _descCtrl;
 
@@ -792,12 +819,14 @@ class _EditBookDialogState extends State<_EditBookDialog> {
   @override
   void initState() {
     super.initState();
+    _titleCtrl = TextEditingController(text: widget.initialTitle);
     _groupCtrl = TextEditingController(text: widget.initialGroup);
     _descCtrl = TextEditingController(text: widget.initialDescription);
   }
 
   @override
   void dispose() {
+    _titleCtrl.dispose();
     _groupCtrl.dispose();
     _descCtrl.dispose();
     super.dispose();
@@ -863,6 +892,14 @@ class _EditBookDialogState extends State<_EditBookDialog> {
       content: SizedBox(
         width: 420,
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('作品名称', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.onSurfaceVariant)),
+          const SizedBox(height: 6),
+          TextField(
+            controller: _titleCtrl,
+            style: const TextStyle(fontSize: 14),
+            decoration: const InputDecoration(hintText: '作品名称'),
+          ),
+          const SizedBox(height: 18),
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             _coverPreview(),
             const SizedBox(width: 14),
@@ -918,6 +955,7 @@ class _EditBookDialogState extends State<_EditBookDialog> {
             Navigator.pop(
               context,
               _BookEditResult(
+                title: _titleCtrl.text.trim(),
                 group: _groupCtrl.text.trim().isEmpty ? '未分类' : _groupCtrl.text.trim(),
                 description: _descCtrl.text.trim(),
                 coverBytes: _coverBytes,
