@@ -67,10 +67,11 @@ class _HoverScrollTextState extends State<HoverScrollText> {
     if (!_controller.hasClients) return;
     final max = _controller.position.maxScrollExtent;
     if (max <= 0) return;
-    // 匀速：约每秒 2 个字（用字号近似字宽），线性曲线
+    // 匀速：约每秒 3.5 个字（用字号近似字宽），线性曲线
+    // 作品名/卷章名共用这里，统一调快
     final fontSize = widget.style?.fontSize ?? 14;
-    final pxPerSecond = fontSize * 2;
-    final ms = (max / pxPerSecond * 1000).round().clamp(600, 30000);
+    final pxPerSecond = fontSize * 3.5;
+    final ms = (max / pxPerSecond * 1000).round().clamp(350, 30000);
     _controller.animateTo(
       max,
       duration: Duration(milliseconds: ms),

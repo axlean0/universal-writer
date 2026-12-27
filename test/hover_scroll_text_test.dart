@@ -37,7 +37,7 @@ void main() {
     await gesture.moveTo(center + const Offset(1, 0));
     await tester.pump();
 
-    // 匀速：每秒约 2 个字（字号 14 → 28px/s），这里直接等动画结束
+    // 匀速：每秒约 3.5 个字（字号 14 → 49px/s），这里直接等动画结束
     await tester.pumpAndSettle();
     expect(state.position.pixels, closeTo(max, 0.5));
     // 悬停时才出现淡出遮罩
