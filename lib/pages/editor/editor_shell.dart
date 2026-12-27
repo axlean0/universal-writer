@@ -33,10 +33,27 @@ class EditorShell extends StatefulWidget {
   /// 打开时停在哪个模式（从文件界面双击 剧作.json / 卡片.json 进来时用）。
   final EditorPaneMode initialMode;
 
+  /// 从书架搜索进来时的定位参数：
+  /// 正文命中定位章节/选词，大纲命中定位总纲/卷/章，卡片命中直接打开卡片。
+  final String? initialChapterId;
+  final String? initialChapterTitle;
+  final String? initialVolumeId;
+  final bool initialNoSelection;
+  final int? initialBodyStart;
+  final int? initialMatchLength;
+  final String? initialCardId;
+
   const EditorShell({
     super.key,
     required this.bookId,
     this.initialMode = EditorPaneMode.bodyOutline,
+    this.initialChapterId,
+    this.initialChapterTitle,
+    this.initialVolumeId,
+    this.initialNoSelection = false,
+    this.initialBodyStart,
+    this.initialMatchLength,
+    this.initialCardId,
   });
 
   @override
@@ -469,13 +486,77 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
     DocumentStore.i.addListener(_onStoreChanged);
 
     if (DocumentStore.i.isOpen) {
-      final first =
-          EditorRepository.i.current.volumes.firstOrNull?.chapters.firstOrNull;
-      if (first != null) _c.activeChapterId = first.id;
+      final repo = EditorRepository.i;
+      Chapter? chapter;
+      if (!widget.initialNoSelection) {
+        final id = widget.initialChapterId;
+        if (id != null) chapter = repo.chapterById(id);
+        final title = widget.initialChapterTitle;
+        if (chapter == null && title != null && title.isNotEmpty) {
+          for (final v in repo.current.volumes) {
+            for (final c in v.chapters) {
+              if (c.title == title) {
+                chapter = c;
+                break;
+              }
+            }
+            if (chapter != null) break;
+          }
+        }
+      }
+      if (widget.initialNoSelection) {
+        _c.activeChapterId = null;
+        _c.activeVolumeId = null;
+      } else if (chapter != null) {
+        _c.activeChapterId = chapter.id;
+      } else if (widget.initialVolumeId != null &&
+          repo.volumeById(widget.initialVolumeId!) != null) {
+        _c.activeChapterId = null;
+        _c.activeVolumeId = widget.initialVolumeId;
+      } else {
+        final first =
+            repo.current.volumes.firstOrNull?.chapters.firstOrNull;
+        if (first != null) _c.activeChapterId = first.id;
+      }
       _c.setMode(widget.initialMode);
     }
     _c.startClock();
     SettingsStore.i.addListener(_onSettingsChanged);
+    if (widget.initialCardId != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _openInitialCard());
+    }
+    if (widget.initialBodyStart != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final start = widget.initialBodyStart;
+        if (start == null) return;
+        _editorKey.currentState?.selectRange(
+            start, widget.initialMatchLength ?? 0);
+      });
+    }
+  }
+
+  /// 搜索卡片命中：进编辑器后把那张卡打开，用户能直接看到内容。
+  void _openInitialCard() {
+    if (!mounted) return;
+    final id = widget.initialCardId;
+    if (id == null) return;
+    Card? card;
+    for (final c in CardRepository.i.all) {
+      if (c.id == id) {
+        card = c;
+        break;
+      }
+    }
+    if (card == null) return;
+    final target = card;
+    showDialog<void>(
+      context: context,
+      builder: (_) => CardEditDialog(
+        card: target,
+        onSave: (edited) => setState(() => CardRepository.i.replace(edited)),
+      ),
+    );
   }
 
   void _onStoreChanged() {

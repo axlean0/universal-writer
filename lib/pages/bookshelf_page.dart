@@ -16,6 +16,7 @@ import '../data/import_bridge.dart';
 import '../data/document_store.dart';
 import '../data/demo_seed.dart';
 import '../data/stats_store.dart';
+import '../data/writing_search_index.dart';
 import '../data/file_system_service.dart' show FileSystemService;
 import '../data/size_format.dart';
 import '../widgets/sidebar.dart';
@@ -24,6 +25,7 @@ import '../widgets/hover_lift.dart';
 import '../widgets/book_card.dart';
 import '../widgets/create_dialog.dart';
 import '../widgets/batch_bar.dart';
+import 'editor/editor_controller.dart';
 import 'editor/editor_shell.dart';
 
 /// Main bookshelf page — the home screen of Universal Writer.
@@ -82,6 +84,11 @@ class _BookshelfPageState extends State<BookshelfPage> {
   /// 回收站里 作品 id → 记录
   Map<String, TrashEntry> _trashEntries = {};
 
+  /// 顶栏搜索弹窗用的全局索引（作品/正文/大纲/卡片）。
+  WritingSearchIndex _searchIndex = WritingSearchIndex.empty;
+  bool _searchIndexLoading = true;
+  int _searchIndexEpoch = 0;
+
   /// 结构迁移只跑一次
   static bool _migrated = false;
 
@@ -127,11 +134,36 @@ class _BookshelfPageState extends State<BookshelfPage> {
         debugPrint('[书架] 扫描到 ${entries.length} 部作品、${trash.length} 条回收站记录');
         return true;
       }());
+      _startSearchIndex(entries);
     } catch (e) {
       if (!mounted) return;
       debugPrint('[书架] 读取失败：$e');
       _toast('读取书架失败：$e');
+      setState(() => _searchIndexLoading = false);
     }
+  }
+
+  /// 搜索弹窗的索引在后台重建，避免扫描正文/卡片拖慢书架首屏。
+  void _startSearchIndex(List<BookEntry> entries) {
+    final epoch = ++_searchIndexEpoch;
+    setState(() => _searchIndexLoading = true);
+    unawaited(() async {
+      try {
+        final index = await WritingSearchIndex.build(entries);
+        if (!mounted || epoch != _searchIndexEpoch) return;
+        setState(() {
+          _searchIndex = index;
+          _searchIndexLoading = false;
+        });
+      } catch (e) {
+        if (!mounted || epoch != _searchIndexEpoch) return;
+        debugPrint('[书架搜索] 构建索引失败：$e');
+        setState(() {
+          _searchIndex = WritingSearchIndex.empty;
+          _searchIndexLoading = false;
+        });
+      }
+    }());
   }
 
   void _toast(String msg) {
@@ -332,7 +364,73 @@ class _BookshelfPageState extends State<BookshelfPage> {
     await _load(force: true);
   }
 
-  Future<void> _openBook(Book book) async {
+  /// 点顶栏搜索结果：打开对应作品，并按命中类型定位。
+  Future<void> _openSearchItem(WritingSearchItem item, String query) async {
+    Book? book;
+    for (final b in _books) {
+      if (b.id == item.bookId) {
+        book = b;
+        break;
+      }
+    }
+    if (book == null) return;
+    await _openBook(book, searchItem: item, searchQuery: query);
+  }
+
+  Future<void> _openBook(Book book,
+      {WritingSearchItem? searchItem, String? searchQuery}) async {
+    final query = searchQuery ?? '';
+    var mode = EditorPaneMode.bodyOutline;
+    String? initialChapterId;
+    String? initialChapterTitle;
+    String? initialVolumeId;
+    var initialNoSelection = false;
+    int? initialBodyStart;
+    int? initialMatchLength;
+    String? initialCardId;
+
+    if (searchItem != null) {
+      switch (searchItem.type) {
+        case SearchType.work:
+          break;
+        case SearchType.chapter:
+          initialChapterId = searchItem.chapterId;
+          initialChapterTitle = searchItem.chapterTitle;
+          if (query.isNotEmpty) {
+            final start = searchItem.content.indexOf(query);
+            if (start >= 0) {
+              initialBodyStart = start;
+              initialMatchLength = query.length;
+            }
+          }
+          break;
+        case SearchType.outline:
+          mode = EditorPaneMode.dramaOutline;
+          switch (searchItem.outlineScope) {
+            case OutlineScope.book:
+              initialNoSelection = true;
+              break;
+            case OutlineScope.volume:
+              initialVolumeId = searchItem.volumeId;
+              break;
+            case OutlineScope.chapter:
+              initialChapterId = searchItem.chapterId;
+              initialChapterTitle = searchItem.chapterTitle;
+              break;
+            case null:
+              break;
+          }
+          break;
+        case SearchType.card:
+          mode = EditorPaneMode.dramaCard;
+          initialCardId = searchItem.cardId;
+          break;
+        case SearchType.graph:
+        case SearchType.all:
+          break;
+      }
+    }
+
     final entry = _entries[book.id];
     if (entry != null && entry.isTxt) {
       // 还没升级的 txt：先解析成卷章在内存里读，改了才升级成文件夹
@@ -347,7 +445,19 @@ class _BookshelfPageState extends State<BookshelfPage> {
     if (err != null) _toast(err);
 
     await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => EditorShell(bookId: book.id)),
+      MaterialPageRoute(
+        builder: (_) => EditorShell(
+          bookId: book.id,
+          initialMode: mode,
+          initialChapterId: initialChapterId,
+          initialChapterTitle: initialChapterTitle,
+          initialVolumeId: initialVolumeId,
+          initialNoSelection: initialNoSelection,
+          initialBodyStart: initialBodyStart,
+          initialMatchLength: initialMatchLength,
+          initialCardId: initialCardId,
+        ),
+      ),
     );
     // 从编辑器返回后重新扫描书架（字数、上次编辑时间都会变）；有缓存所以很快
     if (mounted) {
@@ -389,6 +499,9 @@ class _BookshelfPageState extends State<BookshelfPage> {
                   ),
                   viewMode: _viewMode,
                   onOpenBook: _openBook,
+                  searchIndex: _searchIndex,
+                  searchIndexLoading: _searchIndexLoading,
+                  onOpenSearchItem: _openSearchItem,
                 ),
                 Expanded(
                   child: SingleChildScrollView(

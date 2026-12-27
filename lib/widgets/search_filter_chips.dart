@@ -17,6 +17,10 @@ class SearchFilterChips extends StatefulWidget {
   /// Count for each chip (e.g. {'文档': 12, 'PDF': 5})
   final Map<String, int> counts;
 
+  /// 是否把数量 0 也显示出来（写作页的「图谱 (0)」等）。
+  /// 素材页默认不显示 0，避免没有任何素材时一排都是 0。
+  final bool showZeroCounts;
+
   /// Called when selection changes.
   /// If [isAll] is true, search all. Otherwise search only [selectedLabels].
   final ValueChanged<SearchFilterState> onChanged;
@@ -26,6 +30,7 @@ class SearchFilterChips extends StatefulWidget {
     required this.labels,
     required this.counts,
     required this.onChanged,
+    this.showZeroCounts = false,
   });
 
   @override
@@ -84,7 +89,7 @@ class _SearchFilterChipsState extends State<SearchFilterChips> {
   Widget build(BuildContext context) {
     return Wrap(spacing: 8, runSpacing: 8, children: [
       // "全部" chip — highlighted only when _allSelected is true (explicitly clicked)
-      _buildChip('全部', 0, _allSelected, _tapAll),
+      _buildChip('全部', 0, _allSelected, _tapAll, showCount: false),
       // Individual type chips
       ...widget.labels.asMap().entries.map((e) {
         final label = e.value;
@@ -94,8 +99,11 @@ class _SearchFilterChipsState extends State<SearchFilterChips> {
     ]);
   }
 
-  Widget _buildChip(String label, int count, bool selected, VoidCallback onTap) {
+  Widget _buildChip(String label, int count, bool selected, VoidCallback onTap,
+      {bool showCount = true}) {
+    final showNumber = showCount && (count > 0 || widget.showZeroCounts);
     return GestureDetector(
+      key: ValueKey('search-filter-$label'),
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
@@ -109,7 +117,7 @@ class _SearchFilterChipsState extends State<SearchFilterChips> {
             style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600,
                 color: selected ? Colors.white : AppColors.onSurfaceVariant),
           ),
-          if (count > 0)
+          if (showNumber)
             TextSpan(
               text: ' ($count)',
               style: TextStyle(fontSize: 12,

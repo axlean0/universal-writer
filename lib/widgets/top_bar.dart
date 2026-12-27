@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../theme/app_theme.dart';
 import 'search_overlay.dart';
 import '../models/book.dart';
+import '../data/writing_search_index.dart';
 import 'search_filter_chips.dart';
 
 /// Top bar with search, recycle bin, history, and more menu.
@@ -20,6 +21,13 @@ class AppTopBar extends StatefulWidget {
   final ViewMode viewMode;
   final Function(Book) onOpenBook;
 
+  /// 书架内容的全局搜索索引（作品 / 正文 / 大纲 / 卡片），由书架页异步构建。
+  final WritingSearchIndex searchIndex;
+  final bool searchIndexLoading;
+
+  /// 点搜索结果：由书架页负责打开作品并定位到章节 / 大纲 / 卡片。
+  final void Function(WritingSearchItem item, String query) onOpenSearchItem;
+
   const AppTopBar({
     super.key,
     required this.books,
@@ -34,6 +42,9 @@ class AppTopBar extends StatefulWidget {
     required this.onImportTap,
     required this.viewMode,
     required this.onOpenBook,
+    required this.searchIndex,
+    this.searchIndexLoading = false,
+    required this.onOpenSearchItem,
   });
 
   @override
@@ -47,13 +58,36 @@ class _AppTopBarState extends State<AppTopBar> {
   bool _searchPanelOpen = false;
   SearchFilterState _filterState = const SearchFilterState();
 
+  /// 弹窗里的类型筛选顺序，和素材页的「全部 + 类型」一致。
+  static const _searchTypes = [
+    SearchType.work,
+    SearchType.chapter,
+    SearchType.outline,
+    SearchType.card,
+    SearchType.graph,
+  ];
+
+  String get _query => _searchController.text.trim();
+
   Map<String, int> get _typeCounts => {
-    '作品': widget.books.length,
-    '正文': widget.books.fold(0, (s, b) => s + (b.wordCount > 0 ? 3 : 1)),
-    '大纲': widget.books.length ~/ 3,
-    '卡片': widget.books.fold(0, (s, b) => s + (b.wordCount ~/ 1000)),
-    '图谱': 0,
+    for (final type in _searchTypes) type.label: widget.searchIndex.counts[type] ?? 0,
   };
+
+  /// 按关键词 + 选中的类型筛出结果（和素材页一样最多显示 6 条）。
+  List<WritingSearchItem> get _results {
+    final q = _query;
+    if (q.isEmpty) return const [];
+    return widget.searchIndex.items
+        .where((item) {
+          if (!_filterState.isAll &&
+              !_filterState.selectedLabels.contains(item.type.label)) {
+            return false;
+          }
+          return item.matches(q);
+        })
+        .take(6)
+        .toList();
+  }
 
   @override
   void initState() {
@@ -144,7 +178,11 @@ class _AppTopBarState extends State<AppTopBar> {
                   child: TextField(
                     controller: _searchController,
                     focusNode: _searchFocus,
-                    onChanged: widget.onSearch,
+                    onChanged: (q) {
+                      // 弹窗里的结果/提示是本地按关键词筛的，输入框自己也要重建
+                      setState(() {});
+                      widget.onSearch(q);
+                    },
                     onTap: () => setState(() => _searchPanelOpen = true),
                     style: const TextStyle(fontSize: 15, color: AppColors.onSurface),
                     decoration: const InputDecoration(
@@ -170,10 +208,15 @@ class _AppTopBarState extends State<AppTopBar> {
   }
 
   Widget _buildSearchPanel() {
+    final query = _query;
+    final results = _results;
+    final loading = widget.searchIndexLoading;
+    final showNoResults = query.isNotEmpty && !loading && results.isEmpty;
+    final showResults = query.isNotEmpty && results.isNotEmpty;
     return Padding(
       padding: const EdgeInsets.only(top: 8),
       child: Container(
-        constraints: const BoxConstraints(maxWidth: 672),
+        constraints: const BoxConstraints(maxWidth: 672, maxHeight: 500),
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(AppRadius.xl),
@@ -188,43 +231,170 @@ class _AppTopBarState extends State<AppTopBar> {
             Padding(
               padding: const EdgeInsets.all(16),
               child: SearchFilterChips(
-                labels: const ['作品', '正文', '大纲', '卡片', '图谱'],
+                labels: [for (final type in _searchTypes) type.label],
                 counts: _typeCounts,
+                showZeroCounts: true,
                 onChanged: (state) => setState(() => _filterState = state),
               ),
             ),
-            if (_searchController.text.isNotEmpty)
-              ...widget.books
-                  .where((b) => (_filterState.isAll || _filterState.selectedLabels.contains('作品')) &&
-                      (b.title.contains(_searchController.text) ||
-                       b.description.contains(_searchController.text)))
-                  .take(5)
-                  .map(_buildSearchResult),
+            if (loading)
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 0, 16, 10),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text('正在整理搜索内容…',
+                      style: TextStyle(fontSize: 12, color: AppColors.outline)),
+                ),
+              ),
+            if (showResults)
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Divider(height: 1, color: AppColors.outlineVariant),
+                      for (final item in results) _buildSearchResult(item),
+                    ],
+                  ),
+                ),
+              ),
+            if (showNoResults)
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 0, 16, 16),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text('没有找到匹配内容',
+                      style: TextStyle(fontSize: 13, color: AppColors.outline)),
+                ),
+              ),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildSearchResult(Book book) {
+  Widget _buildSearchResult(WritingSearchItem item) {
+    final snippet = _snippetFor(item);
     return InkWell(
-      onTap: _closeSearch,
+      onTap: () {
+        final q = _query;
+        _closeSearch();
+        // 打开命中后清掉搜索词，回到书架时不会只剩一个被筛选过的空列表
+        if (_searchController.text.isNotEmpty) {
+          _searchController.clear();
+          widget.onSearch('');
+        }
+        widget.onOpenSearchItem(item, q);
+      },
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        child: Row(children: [
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('《${book.title}》',
-                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.primary)),
-              if (book.description.isNotEmpty)
-                Text(book.description, maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 12, color: AppColors.outline)),
-            ]),
-          ),
-          const Icon(Icons.near_me, size: 20, color: AppColors.secondary),
-        ]),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Icon(_iconForType(item.type), size: 18, color: AppColors.primary),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          item.displayTitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.primary,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      _typeBadge(item.type.label),
+                    ],
+                  ),
+                  if (item.subtitle.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      item.subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11, color: AppColors.outline),
+                    ),
+                  ],
+                  if (snippet != null) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      snippet,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12, color: AppColors.onSurfaceVariant),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            const Padding(
+              padding: EdgeInsets.only(top: 2),
+              child: Icon(Icons.near_me, size: 18, color: AppColors.secondary),
+            ),
+          ],
+        ),
       ),
     );
+  }
+
+  /// 结果摘要：优先截取关键词附近，没有命中内容时显示开头。
+  String? _snippetFor(WritingSearchItem item) {
+    final content = item.content.trim();
+    if (content.isEmpty) return null;
+    final q = _query;
+    final idx = q.isEmpty ? -1 : content.indexOf(q);
+    if (idx < 0) {
+      final text = content.replaceAll(RegExp(r'\s+'), ' ').trim();
+      return text.length <= 80 ? text : '${text.substring(0, 80)}…';
+    }
+    final start = (idx - 28).clamp(0, content.length).toInt();
+    final end = (idx + q.length + 48).clamp(0, content.length).toInt();
+    final text = content.substring(start, end).replaceAll(RegExp(r'\s+'), ' ').trim();
+    final prefix = start > 0 ? '…' : '';
+    final suffix = end < content.length ? '…' : '';
+    return '$prefix$text$suffix';
+  }
+
+  Widget _typeBadge(String label) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(label, style: const TextStyle(fontSize: 10, color: AppColors.outline)),
+    );
+  }
+
+  IconData _iconForType(SearchType type) {
+    switch (type) {
+      case SearchType.work:
+        return Icons.menu_book_outlined;
+      case SearchType.chapter:
+        return Icons.article_outlined;
+      case SearchType.outline:
+        return Icons.account_tree_outlined;
+      case SearchType.card:
+        return Icons.style_outlined;
+      case SearchType.graph:
+        return Icons.hub_outlined;
+      case SearchType.all:
+        return Icons.search;
+    }
   }
 
   // ──────────── Trash ────────────
