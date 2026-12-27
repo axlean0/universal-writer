@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../models/editor_models.dart';
 import '../../data/editor_repository.dart';
+import '../../data/word_count.dart';
 import '../../theme/app_theme.dart';
 
 /// 剧作编辑区 — auto-switches between 总纲/卷纲/章纲 based on selection.
@@ -15,6 +16,9 @@ class DramaOutlinePage extends StatefulWidget {
   /// 内容有改动时回调，父级据此调度落盘。
   final VoidCallback? onEdited;
 
+  /// 字数变化时回调（右侧功能栏的「字数」用）。
+  final ValueChanged<int>? onWordCountChanged;
+
   const DramaOutlinePage({
     super.key,
     this.chapter,
@@ -22,6 +26,7 @@ class DramaOutlinePage extends StatefulWidget {
     this.readOnly = false,
     this.expandWidth = false,
     this.onEdited,
+    this.onWordCountChanged,
   });
 
   @override
@@ -60,11 +65,21 @@ class _DramaOutlinePageState extends State<DramaOutlinePage> {
 
   void _saveContent() => _saveTo(widget.chapter, widget.volume);
 
+  void _notifyWordCount() {
+    if (widget.onWordCountChanged == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final callback = widget.onWordCountChanged;
+      if (callback != null) callback(countWords(_ctrl.text));
+    });
+  }
+
   void _onTextChanged() {
     if (_suppressEcho) return;
     // 每改一个字就写回模型并触发自动保存，和正文-大纲一致
     _saveContent();
     widget.onEdited?.call();
+    _notifyWordCount();
   }
 
   @override
@@ -72,6 +87,7 @@ class _DramaOutlinePageState extends State<DramaOutlinePage> {
     super.initState();
     _ctrl = TextEditingController(text: _content);
     _ctrl.addListener(_onTextChanged);
+    _notifyWordCount();
   }
 
   @override
@@ -84,6 +100,7 @@ class _DramaOutlinePageState extends State<DramaOutlinePage> {
       _suppressEcho = true;
       _ctrl.text = _content;
       _suppressEcho = false;
+      _notifyWordCount();
     }
   }
 

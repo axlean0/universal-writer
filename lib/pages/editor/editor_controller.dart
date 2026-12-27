@@ -106,6 +106,8 @@ class EditorController extends ChangeNotifier {
   void setMode(EditorPaneMode next) {
     if (next == _mode) return;
     _mode = next;
+    // 正文看正文、剧作看大纲，切模式后字数口径跟着换
+    syncWordCountFromCurrentContent();
     notifyListeners();
   }
 
@@ -117,8 +119,24 @@ class EditorController extends ChangeNotifier {
 
   // ── 选中 ──
 
-  /// 右侧功能栏的字数始终是当前章节正文总字数，不依赖正文编辑器是否挂载。
-  void syncWordCountFromActiveChapter() {
+  /// 右侧功能栏的字数：
+  /// - 正文模式：当前章正文总字数；
+  /// - 剧作模式：当前编辑的总纲 / 卷纲 / 章纲字数。
+  void syncWordCountFromCurrentContent() {
+    if (_mode.isDrama) {
+      final chapter = activeChapter;
+      if (chapter != null) {
+        wordCount = countWords(chapter.dramaOutline);
+      } else {
+        final volume = activeVolume;
+        if (volume != null) {
+          wordCount = countWords(volume.dramaOutline);
+        } else {
+          wordCount = countWords(book.dramaOutline);
+        }
+      }
+      return;
+    }
     final chapter = activeChapter;
     wordCount = chapter == null ? 0 : countWords(chapter.body);
   }
@@ -132,7 +150,7 @@ class EditorController extends ChangeNotifier {
         break;
       }
     }
-    syncWordCountFromActiveChapter();
+    syncWordCountFromCurrentContent();
     notifyListeners();
   }
 
@@ -141,14 +159,14 @@ class EditorController extends ChangeNotifier {
     if (!_mode.isDrama) return;
     activeVolumeId = volumeId;
     activeChapterId = null;
-    wordCount = 0;
+    syncWordCountFromCurrentContent();
     notifyListeners();
   }
 
   void selectBook() {
     activeChapterId = null;
     activeVolumeId = null;
-    wordCount = 0;
+    syncWordCountFromCurrentContent();
     notifyListeners();
   }
 

@@ -12,6 +12,7 @@ import 'package:universal_writer/pages/editor/editor_controller.dart';
 import 'package:universal_writer/pages/editor/editor_shell.dart';
 import 'package:universal_writer/widgets/editor/chapter_tree.dart';
 import 'package:universal_writer/widgets/editor/editor_right_panel.dart';
+import 'package:universal_writer/widgets/hover_scroll_text.dart';
 
 void main() {
   testWidgets('剧作-大纲：总纲/卷纲/章纲各自独立编辑，切换不互相覆盖', (tester) async {
@@ -132,7 +133,8 @@ void main() {
     });
   });
 
-  testWidgets('剧作-大纲：左栏卷/章带卷纲章纲后缀，右侧字数跟随当前章节正文', (tester) async {
+  testWidgets('剧作-大纲：左栏卷/章带卷纲章纲后缀并套用滚动，字数统计当前大纲',
+      (tester) async {
     tester.view.physicalSize = const Size(1400, 900);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -183,9 +185,9 @@ void main() {
         io.joinPath(dir, '剧作.json'),
         jsonEncode({
           'version': 1,
-          'bookOutline': '总纲',
-          'volumeOutlines': {'v1': '卷纲'},
-          'chapterOutlines': {'c1': '章纲一', 'c2': '章纲二'},
+          'bookOutline': '总纲总纲总纲',
+          'volumeOutlines': {'v1': '卷纲卷纲'},
+          'chapterOutlines': {'c1': '章纲一', 'c2': '章纲二二二'},
         }),
       );
       await DocumentStore.i.openBook('b1', dir: dir);
@@ -204,9 +206,18 @@ void main() {
     Finder rightText(String text) => find.descendant(
         of: find.byType(EditorRightPanel), matching: find.text(text));
 
-    // 当前章是第一章：字数 = 第一章正文字数
-    expect(rightText('10 字'), findsOneWidget);
-    expect(rightText('4 字'), findsNothing);
+    // 当前章是第一章：字数统计的是第一章章纲，不是正文
+    expect(rightText('3 字'), findsOneWidget);
+    expect(rightText('10 字'), findsNothing);
+
+    // 左栏卷/章名用和作品名一样的横向滚动控件，字号调小到 14
+    HoverScrollText treeTitle(String text) => tester
+        .widgetList<HoverScrollText>(find.descendant(
+          of: find.byType(ChapterTree),
+          matching: find.byType(HoverScrollText),
+        ))
+        .firstWhere((w) => w.text == text);
+    expect(treeTitle('第一卷').style?.fontSize, 14);
 
     // 左栏卷名后加「卷纲」，展开后章名后加「章纲」
     final tree = find.byType(ChapterTree);
@@ -222,16 +233,50 @@ void main() {
       find.descendant(of: find.byType(ChapterTree), matching: find.text('章纲')),
       findsNWidgets(2),
     );
+    expect(treeTitle('第一章 甲').style?.fontSize, 14);
 
-    // 切到第二章，字数跟着当前章节正文更新
+    // 切到第二章，字数跟着第二章章纲（5 字）更新，不是正文的 4 字
     await tester.tap(find.descendant(
       of: find.byType(ChapterTree),
       matching: find.text('第二章 乙'),
     ));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
+    expect(rightText('5 字'), findsOneWidget);
+    expect(rightText('4 字'), findsNothing);
+
+    // 选中第一卷：字数统计卷纲
+    await tester.tap(find.descendant(
+      of: find.byType(ChapterTree),
+      matching: find.text('第一卷'),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
     expect(rightText('4 字'), findsOneWidget);
-    expect(rightText('10 字'), findsNothing);
+    expect(rightText('5 字'), findsNothing);
+
+    // 选中总纲：字数统计总纲
+    await tester.tap(find.descendant(
+      of: find.byType(EditorRightPanel),
+      matching: find.text('总纲'),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(rightText('6 字'), findsOneWidget);
+    expect(rightText('4 字'), findsNothing);
+
+    // 编辑总纲时字数实时变化
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(DramaOutlinePage),
+        matching: find.byType(TextField),
+      ),
+      '一二三四五六七',
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(rightText('7 字'), findsOneWidget);
+    expect(rightText('6 字'), findsNothing);
 
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pumpWidget(const SizedBox());

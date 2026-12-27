@@ -136,6 +136,7 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
           volume: _c.activeVolume,
           readOnly: _c.readOnly,
           onEdited: () => DocumentStore.i.markDirty(),
+          onWordCountChanged: (count) => _c.setWordCount(count),
         );
       case EditorPaneMode.dramaCard:
         return DramaCardPage(
@@ -545,7 +546,7 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
       }
       _c.setMode(widget.initialMode);
     }
-    _c.syncWordCountFromActiveChapter();
+    _c.syncWordCountFromCurrentContent();
     _quickViewAnchor = _quickViewAnchorKey;
     _c.startClock();
     SettingsStore.i.addListener(_onSettingsChanged);
@@ -588,8 +589,8 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
 
   void _onStoreChanged() {
     if (!mounted) return;
-    // 撤销/重做、正文替换等可能改动当前章字数；这里同步一次
-    _c.syncWordCountFromActiveChapter();
+    // 撤销/重做、正文替换等可能改动当前文本；这里同步一次
+    _c.syncWordCountFromCurrentContent();
     setState(() {});
   }
 

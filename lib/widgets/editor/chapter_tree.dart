@@ -433,7 +433,7 @@ class _ChapterTreeState extends State<ChapterTree> {
       padding: const EdgeInsets.only(left: 6),
       child: Text(label,
           style: const TextStyle(
-              fontSize: 11,
+              fontSize: 10,
               fontWeight: FontWeight.w500,
               color: AppColors.outline)),
     );
@@ -499,13 +499,13 @@ class _ChapterTreeState extends State<ChapterTree> {
                     }
                   },
                   child: Row(children: [
-                    Flexible(
-                      child: Text(v.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 15,
-                              fontWeight: isActive ? FontWeight.w700 : FontWeight.w600,
-                              color: isActive ? AppColors.primary : AppColors.onSurface)),
+                    Expanded(
+                      child: HoverScrollText(
+                        v.title,
+                        style: TextStyle(fontSize: 14,
+                            fontWeight: isActive ? FontWeight.w700 : FontWeight.w600,
+                            color: isActive ? AppColors.primary : AppColors.onSurface),
+                      ),
                     ),
                     if (widget.showOutlineSuffix) _outlineSuffix('卷纲'),
                   ]),
@@ -543,18 +543,14 @@ class _ChapterTreeState extends State<ChapterTree> {
                   ),
                   child: Row(children: [
                     Expanded(
-                      child: Row(children: [
-                        Flexible(
-                          child: Text(c.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 15,
-                                  fontWeight: FontWeight.w400,
-                                  color: active ? AppColors.primary : AppColors.onSurfaceVariant)),
-                        ),
-                        if (widget.showOutlineSuffix) _outlineSuffix('章纲'),
-                      ]),
+                      child: HoverScrollText(
+                        c.title,
+                        style: TextStyle(fontSize: 14,
+                            fontWeight: FontWeight.w400,
+                            color: active ? AppColors.primary : AppColors.onSurfaceVariant),
+                      ),
                     ),
+                    if (widget.showOutlineSuffix) _outlineSuffix('章纲'),
                     Builder(builder: (ctx) => InkWell(
                       onTap: () => _showChapterMenu(c, ctx),
                       borderRadius: BorderRadius.circular(4),
