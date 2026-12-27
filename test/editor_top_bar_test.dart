@@ -65,6 +65,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     expect(find.text('替换选中（0）'), findsOneWidget);
+    // 替换区不再显示「只作用于… / 先在左侧选中一章」
+    expect(find.textContaining('只作用于'), findsNothing);
+    expect(find.text('先在左侧选中一章'), findsNothing);
 
     // 窄窗口下（替换行按钮多）不能出现溢出
     await tester.binding.setSurfaceSize(const Size(380, 700));
@@ -170,8 +173,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('第一卷'), findsOneWidget);
 
-    // 之前是旁边展开列表，现在应弹出菜单
+    // 点文字只切范围，不弹菜单
     await tester.tap(find.text('第一卷'));
+    await tester.pumpAndSettle();
+    expect(find.text('第二卷'), findsNothing);
+
+    // 只有点下拉箭头才弹出菜单
+    await tester.tap(find.byKey(const ValueKey('scope-volume-dropdown')));
     await tester.pumpAndSettle();
     expect(find.text('第二卷'), findsOneWidget);
     await tester.tap(find.text('第二卷'));
@@ -225,7 +233,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('第二章'), findsOneWidget);
 
+    // 点文字不弹菜单
     await tester.tap(find.text('第二章'));
+    await tester.pumpAndSettle();
+    expect(find.text('第三章'), findsNothing);
+
+    // 点下拉箭头才出现菜单
+    await tester.tap(find.byKey(const ValueKey('scope-chapter-dropdown')));
     await tester.pumpAndSettle();
     expect(find.text('第三章'), findsOneWidget);
     await tester.tap(find.text('第三章'));

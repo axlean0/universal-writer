@@ -81,8 +81,8 @@ class EditorTopBarState extends State<EditorTopBar> {
   /// 搜索框和面板共用的点击组（避免点面板被当成点外面）
   final Object _searchGroup = Object();
 
-  /// 「当前卷 / 当前章」下拉菜单是否打开（打开时不让 TapRegion 把面板关掉）
-  bool _scopeMenuOpen = false;
+  /// 「当前卷 / 当前章」下拉菜单的浮层（自己插到最上层，避免被搜索面板盖住）
+  OverlayEntry? _scopeMenuEntry;
   final GlobalKey _scopeVolumeKey = GlobalKey();
   final GlobalKey _scopeChapterKey = GlobalKey();
 
@@ -96,6 +96,7 @@ class EditorTopBarState extends State<EditorTopBar> {
 
   @override
   void dispose() {
+    _closeScopeMenu();
     _focus.dispose();
     super.dispose();
   }
@@ -107,6 +108,7 @@ class EditorTopBarState extends State<EditorTopBar> {
   }
 
   void _close() {
+    _closeScopeMenu();
     _focus.unfocus();
     setState(() => _panelOpen = false);
   }
@@ -116,8 +118,8 @@ class EditorTopBarState extends State<EditorTopBar> {
     return TapRegion(
       groupId: _searchGroup,
       onTapOutside: (_) {
-        // 正在看「当前卷/当前章」下拉菜单时不关面板，避免点菜单项把面板收起
-        if (_scopeMenuOpen) return;
+        // 下拉菜单开着时先不关面板（点菜单项/点外面关菜单）
+        if (_scopeMenuEntry != null) return;
         _close();
       },
       child: Container(
@@ -354,17 +356,6 @@ class EditorTopBarState extends State<EditorTopBar> {
             widget.checkedKeys.isEmpty ? null : widget.onReplaceChecked,
           ),
           _actionChip('当前章全部替换', true, widget.onReplaceAllInChapter),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 240),
-            child: Text(
-              widget.currentChapterTitle == null
-                  ? '先在左侧选中一章'
-                  : '只作用于「${widget.currentChapterTitle}」',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 11, color: AppColors.outline),
-            ),
-          ),
         ]),
       ]),
     );
@@ -392,141 +383,207 @@ class EditorTopBarState extends State<EditorTopBar> {
     return '当前章';
   }
 
-  /// 「当前卷 / 当前章」按钮：点它直接弹下拉菜单选具体卷/章（不再在旁边多出选择器）。
+  /// 「当前卷 / 当前章」范围按钮：
+  /// 点文字只切换范围；点右侧小箭头才弹出下拉菜单选具体卷/章。
   Widget _scopeDropdownChip({
     required String label,
     required SearchScope scope,
     required GlobalKey chipKey,
   }) {
     final active = widget.searchScope == scope;
-    return GestureDetector(
+    final arrowKey = scope == SearchScope.volume
+        ? const ValueKey('scope-volume-dropdown')
+        : const ValueKey('scope-chapter-dropdown');
+    return Container(
       key: chipKey,
-      onTap: () {
-        if (widget.searchScope != scope) widget.onScopeChanged(scope);
-        _openScopeMenu(scope);
-      },
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(10, 4, 6, 4),
-        decoration: BoxDecoration(
-          color: active ? AppColors.primary : AppColors.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(999),
-        ),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 140),
-            child: Text(label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12,
-                  color: active ? Colors.white : AppColors.onSurfaceVariant,
-                )),
-          ),
-          Icon(Icons.arrow_drop_down, size: 16,
-              color: active ? Colors.white : AppColors.outline),
-        ]),
+      decoration: BoxDecoration(
+        color: active ? AppColors.primary : AppColors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(999),
       ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            // 点文字只切换范围，不弹菜单
+            if (widget.searchScope != scope) widget.onScopeChanged(scope);
+          },
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(10, 4, 2, 4),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 140),
+              child: Text(label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: active ? Colors.white : AppColors.onSurfaceVariant,
+                  )),
+            ),
+          ),
+        ),
+        GestureDetector(
+          key: arrowKey,
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            // 只有点下拉箭头才弹菜单；未激活时顺便切换范围
+            if (widget.searchScope != scope) widget.onScopeChanged(scope);
+            _openScopeMenu(scope);
+          },
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(2, 4, 6, 4),
+            child: Icon(Icons.arrow_drop_down, size: 16,
+                color: active ? Colors.white : AppColors.outline),
+          ),
+        ),
+      ]),
     );
   }
 
-  /// 在「当前卷/当前章」按钮下方弹出菜单选择。
-  Future<void> _openScopeMenu(SearchScope scope) async {
+  void _closeScopeMenu() {
+    final entry = _scopeMenuEntry;
+    _scopeMenuEntry = null;
+    entry?.remove();
+  }
+
+  /// 在按钮下方弹出卷/章菜单。
+  /// 菜单是独立的 OverlayEntry，直接插在最上层（比搜索面板更靠上）；
+  /// 同时铺一层透明拦截，点外面只关菜单，不会叠出多个菜单。
+  void _openScopeMenu(SearchScope scope) {
+    if (_scopeMenuEntry != null) return;
     final chipContext =
         (scope == SearchScope.volume ? _scopeVolumeKey : _scopeChapterKey).currentContext;
     final box = chipContext?.findRenderObject();
-    final overlayBox = Overlay.of(context).context.findRenderObject();
+    final overlay = Overlay.of(context, rootOverlay: true);
+    final overlayBox = overlay.context.findRenderObject();
     if (box is! RenderBox || overlayBox is! RenderBox) return;
 
     final topLeft = box.localToGlobal(Offset.zero, ancestor: overlayBox);
-    final position = RelativeRect.fromLTRB(
-      topLeft.dx,
-      topLeft.dy + box.size.height + 2,
-      overlayBox.size.width - topLeft.dx - box.size.width,
-      overlayBox.size.height - topLeft.dy - box.size.height,
-    );
-
+    final chipRect = Rect.fromLTWH(topLeft.dx, topLeft.dy, box.size.width, box.size.height);
+    final overlaySize = overlayBox.size;
     final isVolume = scope == SearchScope.volume;
 
-    PopupMenuItem<String> item(String value, String label, bool selected) {
-      return PopupMenuItem<String>(
-        value: value,
-        height: 36,
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        child: Row(children: [
-          SizedBox(
-            width: 18,
-            child: selected
-                ? const Icon(Icons.check, size: 16, color: AppColors.primary)
-                : null,
-          ),
-          const SizedBox(width: 4),
-          Expanded(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                color: selected ? AppColors.primary : AppColors.onSurfaceVariant,
-              ),
+    Widget header(String label) => Padding(
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
+      child: Text(label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 11, color: AppColors.outline)),
+    );
+
+    Widget item(String label, bool selected, VoidCallback onTap) {
+      return InkWell(
+        onTap: onTap,
+        child: Container(
+          height: 36,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          color: selected ? AppColors.secondaryContainer.withAlpha(50) : null,
+          child: Row(children: [
+            SizedBox(
+              width: 18,
+              child: selected
+                  ? const Icon(Icons.check, size: 16, color: AppColors.primary)
+                  : null,
             ),
-          ),
-        ]),
+            const SizedBox(width: 4),
+            Expanded(
+              child: Text(label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                    color: selected ? AppColors.primary : AppColors.onSurfaceVariant,
+                  )),
+            ),
+          ]),
+        ),
       );
     }
 
-    PopupMenuItem<String> header(String label) {
-      return PopupMenuItem<String>(
-        enabled: false,
-        height: 28,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: Text(label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 11, color: AppColors.outline)),
-      );
-    }
-
-    final items = <PopupMenuEntry<String>>[];
+    final rows = <Widget>[];
     if (isVolume) {
-      items.add(item('__current__', '当前卷', widget.scopeVolumeId == null));
+      rows.add(item('当前卷', widget.scopeVolumeId == null, () {
+        _closeScopeMenu();
+        widget.onScopeVolumeChanged(null);
+      }));
       for (final v in widget.volumes) {
-        items.add(item('v:${v.id}', v.title, widget.scopeVolumeId == v.id));
+        rows.add(item(v.title, widget.scopeVolumeId == v.id, () {
+          _closeScopeMenu();
+          widget.onScopeVolumeChanged(v.id);
+        }));
       }
     } else {
-      items.add(item('__current__', '当前章', widget.scopeChapterId == null));
+      rows.add(item('当前章', widget.scopeChapterId == null, () {
+        _closeScopeMenu();
+        widget.onScopeChapterChanged(null);
+      }));
       for (final v in widget.volumes) {
-        items.add(header(v.title));
+        rows.add(header(v.title));
         for (final c in v.chapters) {
-          items.add(item('c:${c.id}', c.title, widget.scopeChapterId == c.id));
+          rows.add(item(c.title, widget.scopeChapterId == c.id, () {
+            _closeScopeMenu();
+            widget.onScopeChapterChanged(c.id);
+          }));
         }
       }
     }
 
-    _scopeMenuOpen = true;
-    String? picked;
-    try {
-      picked = await showMenu<String>(
-        context: context,
-        position: position,
-        items: items,
-        color: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.lg)),
-        constraints: const BoxConstraints(minWidth: 180, maxWidth: 300, maxHeight: 320),
-      );
-    } finally {
-      _scopeMenuOpen = false;
-    }
-    if (picked == null || !mounted) return;
-    if (isVolume) {
-      widget.onScopeVolumeChanged(
-          picked == '__current__' ? null : picked.substring(2));
-    } else {
-      widget.onScopeChapterChanged(
-          picked == '__current__' ? null : picked.substring(2));
-    }
+    const menuWidth = 220.0;
+    final double maxLeft = overlaySize.width - menuWidth - 8;
+    final double left = maxLeft <= 8 ? 8.0 : topLeft.dx.clamp(8.0, maxLeft).toDouble();
+    final spaceBelow = overlaySize.height - chipRect.bottom;
+    final showAbove = spaceBelow < 320 && chipRect.top > spaceBelow;
+    final maxHeight = (showAbove ? chipRect.top - 10 : spaceBelow - 6)
+        .clamp(120.0, 320.0);
+
+    final menu = Material(
+      color: Colors.white,
+      elevation: 8,
+      shadowColor: Colors.black26,
+      borderRadius: BorderRadius.circular(AppRadius.lg),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: maxHeight),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: rows),
+        ),
+      ),
+    );
+
+    final entry = OverlayEntry(builder: (_) {
+      return Stack(children: [
+        // 透明拦截：点菜单外只关菜单，也不会叠出多个菜单
+        Positioned.fill(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: _closeScopeMenu,
+            child: const SizedBox.expand(),
+          ),
+        ),
+        if (showAbove)
+          Positioned(
+            left: left,
+            bottom: overlaySize.height - chipRect.top + 2,
+            width: menuWidth,
+            child: menu,
+          )
+        else
+          Positioned(
+            left: left,
+            top: chipRect.bottom + 2,
+            width: menuWidth,
+            child: menu,
+          ),
+      ]);
+    });
+    _scopeMenuEntry = entry;
+    overlay.insert(entry);
   }
+
   Widget _scopeChip(String label, SearchScope scope) {
     final active = widget.searchScope == scope;
     // 只有选中目标列表才展开
