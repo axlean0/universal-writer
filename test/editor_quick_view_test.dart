@@ -130,6 +130,17 @@ void main() {
     await pumpShell(chapterId: 'c1');
     expect(rightText('第一章章纲-文字'), findsOneWidget);
     expect(rightText('第一章正文'), findsNothing);
+    // 正文模式下左栏不加「卷纲/章纲」后缀
+    expect(
+      find.descendant(
+          of: find.byType(ChapterTree), matching: find.text('卷纲')),
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+          of: find.byType(ChapterTree), matching: find.text('章纲')),
+      findsNothing,
+    );
 
     // 打开筛选：默认先选当前章所在的卷；当前章有「当前」标记
     await openQuickViewPicker();

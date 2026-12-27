@@ -66,6 +66,9 @@ class ChapterTree extends StatefulWidget {
   final VoidCallback? onChanged;
   final ValueChanged<EditorMode>? onModeChanged;
 
+  /// 剧作-大纲模式：卷名后加「卷纲」、章名后加「章纲」。
+  final bool showOutlineSuffix;
+
   const ChapterTree({
     super.key,
     this.activeChapterId,
@@ -76,6 +79,7 @@ class ChapterTree extends StatefulWidget {
     required this.onBack,
     this.onChanged,
     this.onModeChanged,
+    this.showOutlineSuffix = false,
   });
 
   @override
@@ -424,6 +428,17 @@ class _ChapterTreeState extends State<ChapterTree> {
     ));
   }
 
+  Widget _outlineSuffix(String label) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 6),
+      child: Text(label,
+          style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w500,
+              color: AppColors.outline)),
+    );
+  }
+
   List<Widget> _buildVolume(Volume v) {
     final expanded = _expandedVolumeIds.contains(v.id);
     // 卷的选中态有两个来源，视觉上是同一个「当前卷」：
@@ -483,9 +498,17 @@ class _ChapterTreeState extends State<ChapterTree> {
                       });
                     }
                   },
-                  child: Text(v.title, style: TextStyle(fontSize: 15,
-                      fontWeight: isActive ? FontWeight.w700 : FontWeight.w600,
-                      color: isActive ? AppColors.primary : AppColors.onSurface)),
+                  child: Row(children: [
+                    Flexible(
+                      child: Text(v.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 15,
+                              fontWeight: isActive ? FontWeight.w700 : FontWeight.w600,
+                              color: isActive ? AppColors.primary : AppColors.onSurface)),
+                    ),
+                    if (widget.showOutlineSuffix) _outlineSuffix('卷纲'),
+                  ]),
                 ),
               ),
               Builder(builder: (ctx) => InkWell(
@@ -519,9 +542,19 @@ class _ChapterTreeState extends State<ChapterTree> {
                     border: active ? const Border(left: BorderSide(color: AppColors.secondary, width: 2)) : null,
                   ),
                   child: Row(children: [
-                    Expanded(child: Text(c.title, style: TextStyle(fontSize: 15,
-                        fontWeight: FontWeight.w400,
-                        color: active ? AppColors.primary : AppColors.onSurfaceVariant))),
+                    Expanded(
+                      child: Row(children: [
+                        Flexible(
+                          child: Text(c.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 15,
+                                  fontWeight: FontWeight.w400,
+                                  color: active ? AppColors.primary : AppColors.onSurfaceVariant)),
+                        ),
+                        if (widget.showOutlineSuffix) _outlineSuffix('章纲'),
+                      ]),
+                    ),
                     Builder(builder: (ctx) => InkWell(
                       onTap: () => _showChapterMenu(c, ctx),
                       borderRadius: BorderRadius.circular(4),

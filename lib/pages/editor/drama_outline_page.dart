@@ -12,12 +12,16 @@ class DramaOutlinePage extends StatefulWidget {
   /// 专注模式：文字区域自适应铺满中间工作区
   final bool expandWidth;
 
+  /// 内容有改动时回调，父级据此调度落盘。
+  final VoidCallback? onEdited;
+
   const DramaOutlinePage({
     super.key,
     this.chapter,
     this.volume,
     this.readOnly = false,
     this.expandWidth = false,
+    this.onEdited,
   });
 
   @override
@@ -26,6 +30,9 @@ class DramaOutlinePage extends StatefulWidget {
 
 class _DramaOutlinePageState extends State<DramaOutlinePage> {
   late TextEditingController _ctrl;
+
+  /// 切换选中时把新内容灌进输入框，避免触发「正在保存」逻辑
+  bool _suppressEcho = false;
 
   String get _title {
     if (widget.chapter != null) return widget.chapter!.title;
@@ -39,34 +46,50 @@ class _DramaOutlinePageState extends State<DramaOutlinePage> {
     return EditorRepository.i.current.dramaOutline;
   }
 
-  void _saveContent() {
+  /// 把输入框里的内容写回指定对象（不能拿新选中的 widget 来存旧文本）。
+  void _saveTo(Chapter? chapter, Volume? volume) {
     final text = _ctrl.text;
-    if (widget.chapter != null) {
-      widget.chapter!.dramaOutline = text;
-    } else if (widget.volume != null) {
-      widget.volume!.dramaOutline = text;
+    if (chapter != null) {
+      chapter.dramaOutline = text;
+    } else if (volume != null) {
+      volume.dramaOutline = text;
     } else {
       EditorRepository.i.current.dramaOutline = text;
     }
+  }
+
+  void _saveContent() => _saveTo(widget.chapter, widget.volume);
+
+  void _onTextChanged() {
+    if (_suppressEcho) return;
+    // 每改一个字就写回模型并触发自动保存，和正文-大纲一致
+    _saveContent();
+    widget.onEdited?.call();
   }
 
   @override
   void initState() {
     super.initState();
     _ctrl = TextEditingController(text: _content);
+    _ctrl.addListener(_onTextChanged);
   }
 
   @override
   void didUpdateWidget(DramaOutlinePage old) {
     super.didUpdateWidget(old);
     if (old.chapter?.id != widget.chapter?.id || old.volume?.id != widget.volume?.id) {
-      _saveContent();
+      // 先把旧内容保存回旧对象，再加载新对象自己的内容；
+      // 否则总纲/卷纲/章纲会互相覆盖，变成同一份内容。
+      _saveTo(old.chapter, old.volume);
+      _suppressEcho = true;
       _ctrl.text = _content;
+      _suppressEcho = false;
     }
   }
 
   @override
   void dispose() {
+    _ctrl.removeListener(_onTextChanged);
     _saveContent();
     _ctrl.dispose();
     super.dispose();

@@ -135,6 +135,7 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
           chapter: _c.activeChapter,
           volume: _c.activeVolume,
           readOnly: _c.readOnly,
+          onEdited: () => DocumentStore.i.markDirty(),
         );
       case EditorPaneMode.dramaCard:
         return DramaCardPage(
@@ -544,6 +545,7 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
       }
       _c.setMode(widget.initialMode);
     }
+    _c.syncWordCountFromActiveChapter();
     _quickViewAnchor = _quickViewAnchorKey;
     _c.startClock();
     SettingsStore.i.addListener(_onSettingsChanged);
@@ -585,8 +587,10 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
   }
 
   void _onStoreChanged() {
-    // 撤销栈深度变化、保存完成都会通知，重建一次即可
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    // 撤销/重做、正文替换等可能改动当前章字数；这里同步一次
+    _c.syncWordCountFromActiveChapter();
+    setState(() {});
   }
 
   void _onControllerChanged() {
@@ -686,6 +690,7 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
                 activeChapterId: _c.activeChapterId,
                 activeVolumeId: _c.activeVolumeId,
                 initialMode: _c.editorMode,
+                showOutlineSuffix: _c.mode == EditorPaneMode.dramaOutline,
                 onSelectChapter: _selectChapter,
                 onSelectVolume: (v) => _c.selectVolume(v.id),
                 onBack: () => Navigator.of(context).pop(),

@@ -8,6 +8,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../../data/editor_repository.dart';
+import '../../data/word_count.dart';
 import '../../models/editor_models.dart';
 
 /// 编辑器六种模式：正文/剧作 × 大纲/卡片/图谱。
@@ -116,6 +117,12 @@ class EditorController extends ChangeNotifier {
 
   // ── 选中 ──
 
+  /// 右侧功能栏的字数始终是当前章节正文总字数，不依赖正文编辑器是否挂载。
+  void syncWordCountFromActiveChapter() {
+    final chapter = activeChapter;
+    wordCount = chapter == null ? 0 : countWords(chapter.body);
+  }
+
   void selectChapter(String chapterId) {
     activeChapterId = chapterId;
     // 顺手记住这一章属于哪一卷：搜索「当前卷」和剧作模式都要用
@@ -125,6 +132,7 @@ class EditorController extends ChangeNotifier {
         break;
       }
     }
+    syncWordCountFromActiveChapter();
     notifyListeners();
   }
 
@@ -133,12 +141,14 @@ class EditorController extends ChangeNotifier {
     if (!_mode.isDrama) return;
     activeVolumeId = volumeId;
     activeChapterId = null;
+    wordCount = 0;
     notifyListeners();
   }
 
   void selectBook() {
     activeChapterId = null;
     activeVolumeId = null;
+    wordCount = 0;
     notifyListeners();
   }
 
